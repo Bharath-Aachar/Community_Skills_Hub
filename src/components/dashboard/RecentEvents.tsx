@@ -4,6 +4,8 @@ import { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Event, EventStatus } from "@/types/event";
+import type { EventRegistrationCounts } from "@/types/registration";
+import type { EventAttendanceSummary } from "@/types/attendance";
 import {
   Calendar,
   Clock,
@@ -18,24 +20,52 @@ import {
   Users,
   ExternalLink,
   Eye,
+  Send,
+  FileEdit,
+  CheckCircle2,
+  XCircle,
+  Trash2,
+  Loader2,
+  Megaphone,
 } from "lucide-react";
 import { ModalType } from "./PlaceholderModal";
 import EventDetailsModal from "./EventDetailsModal";
+import type { EventFilterStatus } from "./OrganizerDashboardClient";
 
 interface RecentEventsProps {
   events: Event[];
+  registrationCounts?: Record<string, EventRegistrationCounts>;
+  attendanceCounts?: Record<string, EventAttendanceSummary>;
+  announcementCounts?: Record<string, number>;
   onOpenModal?: (type: ModalType, eventTitle?: string) => void;
-  activeFilter?: string;
-  onFilterChange?: (status: "all" | "published" | "draft" | "completed") => void;
+  activeFilter?: EventFilterStatus;
+  onFilterChange?: (status: EventFilterStatus) => void;
+  onStatusChange?: (event: Event, nextStatus: EventStatus) => void;
+  onDeleteEvent?: (event: Event) => void;
+  busyEventId?: string | null;
 }
 
 export default function RecentEvents({
   events,
+  registrationCounts = {},
+  attendanceCounts = {},
+  announcementCounts = {},
   activeFilter = "all",
   onFilterChange,
+  onStatusChange,
+  onDeleteEvent,
+  busyEventId = null,
 }: RecentEventsProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedEventForDetails, setSelectedEventForDetails] = useState<Event | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+
+  const selectedEventForDetails = useMemo(
+    () =>
+      selectedEventId
+        ? events.find((e) => e.id === selectedEventId) ?? null
+        : null,
+    [events, selectedEventId]
+  );
 
   // Filter events based on active tab and search query
   const filteredEvents = useMemo(() => {
@@ -193,7 +223,8 @@ export default function RecentEvents({
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-        {(["all", "published", "draft", "completed"] as const).map((status) => {
+        {(["all", "published", "draft", "completed", "cancelled"] as const).map(
+          (status) => {
           const count =
             status === "all"
               ? events.length
@@ -228,7 +259,7 @@ export default function RecentEvents({
               <div>
                 {/* 1. Event Poster Banner */}
                 <div
-                  onClick={() => setSelectedEventForDetails(event)}
+                  onClick={() => setSelectedEventId(event.id)}
                   className="relative aspect-video w-full rounded-2xl overflow-hidden mb-4 bg-purple-50 border border-purple-100/60 cursor-pointer group/poster"
                 >
                   {event.image_url ? (
@@ -263,7 +294,7 @@ export default function RecentEvents({
 
                 {/* Event Title */}
                 <h3
-                  onClick={() => setSelectedEventForDetails(event)}
+                  onClick={() => setSelectedEventId(event.id)}
                   className="text-base sm:text-lg font-bold text-[#242136] group-hover:text-[#7543DF] transition-colors leading-snug mb-2 line-clamp-2 cursor-pointer"
                 >
                   {event.title}
@@ -291,8 +322,8 @@ export default function RecentEvents({
                     {renderEventType(event.event_type, event.location)}
                   </div>
 
-                  {/* Capacity & Registration Pills */}
-                  <div className="flex items-center gap-4 text-[11px] text-[#64607D] pt-1">
+                  {/* Capacity, Registration & Attendance Pills */}
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#64607D] pt-1">
                     {event.capacity && (
                       <span className="inline-flex items-center gap-1">
                         <Users className="w-3 h-3 text-[#7543DF]" />
@@ -303,6 +334,26 @@ export default function RecentEvents({
                       <Ticket className="w-3 h-3 text-[#7543DF]" />
                       <span className="capitalize">{event.registration_type} RSVP</span>
                     </span>
+                    {(attendanceCounts[event.id]?.total_registered ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        <span>
+                          {attendanceCounts[event.id].present_count}/
+                          {attendanceCounts[event.id].total_registered} attended
+                        </span>
+                      </span>
+                    )}
+                    {(announcementCounts[event.id] ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#7543DF]">
+                        <Megaphone className="w-3 h-3" />
+                        <span>
+                          {announcementCounts[event.id]}{" "}
+                          {announcementCounts[event.id] === 1
+                            ? "announcement"
+                            : "announcements"}
+                        </span>
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -326,26 +377,123 @@ export default function RecentEvents({
                     <div className="flex items-center justify-between w-full py-1.5 px-3 rounded-xl text-xs font-semibold bg-[#F4F0FF] text-[#7543DF] border border-purple-100">
                       <span className="flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-[#7543DF]" />
-                        <span>Community RSVP</span>
+                        <span>
+                          {registrationCounts[event.id]?.registered_count ?? 0}{" "}
+                          Registered
+                          {(registrationCounts[event.id]?.waitlisted_count ?? 0) >
+                            0 &&
+                            ` • ${registrationCounts[event.id].waitlisted_count} Waitlisted`}
+                        </span>
                       </span>
                       <span className="text-[11px] font-medium text-[#64607D]">
-                        {event.capacity ? `${event.capacity} seats max` : "Open registration"}
+                        {event.capacity ? `${event.capacity} max` : "Open"}
                       </span>
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Card Footer: View Details & Direct Edit Action */}
-              <div className="mt-4 pt-3 border-t border-purple-50 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedEventForDetails(event)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#64607D] hover:text-[#7543DF] transition-colors"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>View Details</span>
-                </button>
+              {/* Lifecycle Controls Strip (Status Transitions & Draft Delete) */}
+              {(event.status === "draft" || event.status === "published") &&
+                (onStatusChange || onDeleteEvent) && (
+                  <div className="mt-3 pt-3 border-t border-purple-50 flex flex-wrap items-center gap-1.5">
+                    {event.status === "draft" && (
+                      <>
+                        {onStatusChange && (
+                          <button
+                            type="button"
+                            disabled={busyEventId === event.id}
+                            onClick={() => onStatusChange(event, "published")}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-600 hover:text-white transition-all disabled:opacity-50"
+                          >
+                            {busyEventId === event.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Send className="w-3 h-3" />
+                            )}
+                            <span>Publish</span>
+                          </button>
+                        )}
+                        {onDeleteEvent && (
+                          <button
+                            type="button"
+                            disabled={busyEventId === event.id}
+                            onClick={() => onDeleteEvent(event)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-red-600 bg-red-50 border border-red-200 hover:bg-red-600 hover:text-white transition-all disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {event.status === "published" && onStatusChange && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyEventId === event.id}
+                          onClick={() => onStatusChange(event, "draft")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-600 hover:text-white transition-all disabled:opacity-50"
+                        >
+                          {busyEventId === event.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <FileEdit className="w-3 h-3" />
+                          )}
+                          <span>Unpublish</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyEventId === event.id}
+                          onClick={() => onStatusChange(event, "completed")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-[#302063] bg-[#F4F0FF] border border-purple-200 hover:bg-[#7543DF] hover:text-white transition-all disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Complete</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyEventId === event.id}
+                          onClick={() => onStatusChange(event, "cancelled")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-red-600 bg-red-50 border border-red-200 hover:bg-red-600 hover:text-white transition-all disabled:opacity-50"
+                        >
+                          <XCircle className="w-3 h-3" />
+                          <span>Cancel</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+
+              {/* Card Footer: View Details, Attendee Roster & Direct Edit Action */}
+              <div className="mt-3 pt-3 border-t border-purple-50 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEventId(event.id)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#64607D] hover:text-[#7543DF] transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Details</span>
+                  </button>
+
+                  <Link
+                    href={`/admin/events/${event.id}/registrations`}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#302063] hover:text-[#7543DF] transition-colors"
+                  >
+                    <Users className="w-3.5 h-3.5 text-[#7543DF]" />
+                    <span>Roster</span>
+                  </Link>
+
+                  <Link
+                    href={`/admin/events/${event.id}/registrations#announcements`}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#302063] hover:text-[#7543DF] transition-colors"
+                  >
+                    <Megaphone className="w-3.5 h-3.5 text-[#7543DF]" />
+                    <span>Updates</span>
+                  </Link>
+                </div>
 
                 <Link
                   href={`/admin/events/${event.id}/edit`}
@@ -427,7 +575,18 @@ export default function RecentEvents({
       <EventDetailsModal
         event={selectedEventForDetails}
         isOpen={selectedEventForDetails !== null}
-        onClose={() => setSelectedEventForDetails(null)}
+        onClose={() => setSelectedEventId(null)}
+        announcementCount={
+          selectedEventForDetails
+            ? announcementCounts[selectedEventForDetails.id] ?? 0
+            : 0
+        }
+        onStatusChange={onStatusChange}
+        onDeleteEvent={onDeleteEvent}
+        isProcessing={
+          selectedEventForDetails !== null &&
+          busyEventId === selectedEventForDetails.id
+        }
       />
     </section>
   );

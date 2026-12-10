@@ -54,6 +54,20 @@ export async function updateEventAction(
   return result;
 }
 
+async function verifyOrganizerOrAdmin(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string
+): Promise<boolean> {
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("roles")
+    .eq("id", userId)
+    .maybeSingle();
+
+  const roles: string[] = profile?.roles || [];
+  return roles.includes("organizer") || roles.includes("admin");
+}
+
 /**
  * Server Action for uploading an event poster to Supabase Storage.
  * Restricts upload to authenticated organizers/admins and stores within their scoped directory.
@@ -88,6 +102,15 @@ export async function uploadPosterAction(
       };
     }
 
+    const isAuthorized = await verifyOrganizerOrAdmin(supabase, user.id);
+    if (!isAuthorized) {
+      return {
+        data: null,
+        error:
+          "Permission denied. Only approved organizers or administrators can upload posters.",
+      };
+    }
+
     const eventId = formData.get("eventId") as string | null;
     return await uploadPosterToStorage(
       supabase,
@@ -107,11 +130,17 @@ export async function uploadPosterAction(
 }
 
 /**
- * Server Action for deleting a poster image from Supabase Storage.
+ * Server Action for deleting an unreferenced poster image from Supabase Storage.
+ * Refuses to delete posters that are still referenced by any existing event record.
  */
 export async function deletePosterAction(
   imagePath: string
 ): Promise<{ success: boolean; error: string | null }> {
+  const cleanPath = imagePath?.replace(/^\/+/, "").trim();
+  if (!cleanPath) {
+    return { success: true, error: null };
+  }
+
   try {
     const supabase = await createClient();
     const {
@@ -123,7 +152,33 @@ export async function deletePosterAction(
       return { success: false, error: "Unauthorized." };
     }
 
-    return await deletePosterFromStorage(supabase, imagePath);
+    const isAuthorized = await verifyOrganizerOrAdmin(supabase, user.id);
+    if (!isAuthorized) {
+      return { success: false, error: "Permission denied." };
+    }
+
+    // Never delete a poster that is still referenced by an existing event
+    const { data: referencedEvents, error: refError } = await supabase
+      .from("events")
+      .select("id")
+      .eq("image_path", cleanPath)
+      .limit(1);
+
+    if (refError) {
+      return {
+        success: false,
+        error: "Unable to verify poster references before deletion.",
+      };
+    }
+
+    if (referencedEvents && referencedEvents.length > 0) {
+      return {
+        success: false,
+        error: "Poster is still referenced by an existing event.",
+      };
+    }
+
+    return await deletePosterFromStorage(supabase, cleanPath);
   } catch (err) {
     return {
       success: false,
