@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { attachJwtCookieForUser, resolveUserProfile } from "@/lib/auth/session";
 
 /**
  * Validates that a redirect path is a safe internal relative path.
@@ -56,8 +57,18 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      // Successful exchange: forward user to their validated destination
-      return NextResponse.redirect(destination);
+      // Successful exchange: mint app JWT cookie and forward user to their validated destination
+      const response = NextResponse.redirect(destination);
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        const { profile } = await resolveUserProfile(supabase, user);
+        if (profile) {
+          await attachJwtCookieForUser(response, profile, true);
+        }
+      }
+      return response;
     } catch {
       return NextResponse.redirect(
         `${origin}/login?error=${encodeURIComponent(

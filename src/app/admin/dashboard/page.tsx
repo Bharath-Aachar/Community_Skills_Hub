@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getVerifiedJwtFromCookies } from "@/lib/auth/session";
 import { getOrganizerEvents } from "@/lib/events";
 import OrganizerDashboardClient from "@/components/dashboard/OrganizerDashboardClient";
 import { Event } from "@/types/event";
@@ -12,6 +13,15 @@ export const metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
+  const jwtPayload = await getVerifiedJwtFromCookies();
+  if (
+    jwtPayload &&
+    !jwtPayload.roles.includes("organizer") &&
+    !jwtPayload.roles.includes("admin")
+  ) {
+    redirect("/admin/login?error=unauthorized");
+  }
+
   const supabase = await createClient();
 
   // 1. Verify authenticated user identity server-side
