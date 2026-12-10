@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useTransition } from "react";
+import { useState, useRef, useTransition, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -32,6 +32,7 @@ import {
   createEventAction,
   updateEventAction,
   uploadPosterAction,
+  deletePosterAction,
 } from "@/app/admin/events/create/actions";
 import {
   EventType,
@@ -113,6 +114,20 @@ export default function CreateEventForm({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const blobUrlRef = useRef<string | null>(null);
+
+  const revokeBlobPreviewUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      revokeBlobPreviewUrl();
+    };
+  }, []);
 
   const isEditing = !!initialEvent;
 
@@ -203,14 +218,18 @@ export default function CreateEventForm({
       return;
     }
 
+    revokeBlobPreviewUrl();
+    const objectUrl = URL.createObjectURL(file);
+    blobUrlRef.current = objectUrl;
+
     setPosterFile(file);
     setIsPosterRemoved(false);
-    const objectUrl = URL.createObjectURL(file);
     setPosterPreviewUrl(objectUrl);
   };
 
   // Handle Poster Removal
   const handleRemovePoster = () => {
+    revokeBlobPreviewUrl();
     setPosterFile(null);
     setPosterPreviewUrl(null);
     setIsPosterRemoved(true);
@@ -268,7 +287,7 @@ export default function CreateEventForm({
   };
 
   // Client-side form validation
-  const validateForm = (payload: CreateEventInput): boolean => {
+  const validateForm = (payload: CreateEventInput) => {
     const result = isEditing
       ? validateUpdateEventInput(payload as UpdateEventInput)
       : validateCreateEventInput(payload);
@@ -278,10 +297,33 @@ export default function CreateEventForm({
       setServerError(
         result.errorMessage || "Please correct the highlighted fields."
       );
-      return false;
+      return result;
     }
     setServerError(null);
-    return true;
+    return result;
+  };
+
+  // Scroll to the first field with a validation error
+  const scrollToFirstError = (fieldErrors: Record<string, string>) => {
+    const firstErrorField = Object.keys(fieldErrors)[0];
+    if (firstErrorField) {
+      document.getElementById(`field-${firstErrorField}`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }
+  };
+
+  // Clean up a newly uploaded poster if saving the event fails
+  const cleanupUploadedPosterOnFailure = async (uploadedPath: string | null) => {
+    if (!uploadedPath || uploadedPath === initialEvent?.image_path) {
+      return;
+    }
+    try {
+      await deletePosterAction(uploadedPath);
+    } catch {
+      // Non-fatal cleanup failure; server action already guards referenced posters
+    }
   };
 
   // Submit Handler
@@ -297,20 +339,17 @@ export default function CreateEventForm({
       isPosterRemoved ? null : persistedImagePath
     );
 
-    if (!validateForm(preliminaryPayload)) {
-      const firstErrorField = Object.keys(errors)[0];
-      if (firstErrorField) {
-        document.getElementById(`field-${firstErrorField}`)?.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        });
-      }
+    const preliminaryValidation = validateForm(preliminaryPayload);
+    if (!preliminaryValidation.isValid) {
+      scrollToFirstError(preliminaryValidation.fieldErrors);
       return;
     }
 
     setSubmittingStatus(targetStatus);
 
     startTransition(async () => {
+      let uploadedNewImagePath: string | null = null;
+
       try {
         let finalImagePath: string | null = isPosterRemoved
           ? null
@@ -339,15 +378,18 @@ export default function CreateEventForm({
             return;
           }
 
-          finalImagePath = uploadRes.data.path;
-          setPersistedImagePath(finalImagePath);
+          uploadedNewImagePath = uploadRes.data.path;
+          finalImagePath = uploadedNewImagePath;
           setIsUploadingPoster(false);
         }
 
         // Step 2: Build final validated payload with final image path
         const finalPayload = buildPayload(targetStatus, finalImagePath);
 
-        if (!validateForm(finalPayload)) {
+        const finalValidation = validateForm(finalPayload);
+        if (!finalValidation.isValid) {
+          await cleanupUploadedPosterOnFailure(uploadedNewImagePath);
+          scrollToFirstError(finalValidation.fieldErrors);
           setSubmittingStatus(null);
           return;
         }
@@ -360,14 +402,17 @@ export default function CreateEventForm({
           );
 
           if (updateRes.error) {
+            await cleanupUploadedPosterOnFailure(uploadedNewImagePath);
             setServerError(updateRes.error.message);
             if (updateRes.error.fieldErrors) {
               setErrors(updateRes.error.fieldErrors);
+              scrollToFirstError(updateRes.error.fieldErrors);
             }
             setSubmittingStatus(null);
             return;
           }
 
+          setPersistedImagePath(finalImagePath);
           const encodedTitle = encodeURIComponent(
             updateRes.data?.title || title
           );
@@ -378,14 +423,17 @@ export default function CreateEventForm({
           const createRes = await createEventAction(finalPayload);
 
           if (createRes.error) {
+            await cleanupUploadedPosterOnFailure(uploadedNewImagePath);
             setServerError(createRes.error.message);
             if (createRes.error.fieldErrors) {
               setErrors(createRes.error.fieldErrors);
+              scrollToFirstError(createRes.error.fieldErrors);
             }
             setSubmittingStatus(null);
             return;
           }
 
+          setPersistedImagePath(finalImagePath);
           const encodedTitle = encodeURIComponent(
             createRes.data?.title || title
           );
@@ -394,6 +442,7 @@ export default function CreateEventForm({
           );
         }
       } catch (err) {
+        await cleanupUploadedPosterOnFailure(uploadedNewImagePath);
         setServerError(
           err instanceof Error
             ? err.message
@@ -412,14 +461,15 @@ export default function CreateEventForm({
     !!startDateTime &&
     !!endDateTime &&
     new Date(endDateTime) > new Date(startDateTime);
+  const hasLocation = location.trim().length > 0;
+  const hasMeetingUrl = onlineMeetingUrl.trim().length > 0;
+  const isMeetingUrlValid = !hasMeetingUrl || isValidUrl(onlineMeetingUrl);
   const isVenueValid =
     eventType === "online"
-      ? !onlineMeetingUrl || isValidUrl(onlineMeetingUrl)
+      ? isMeetingUrlValid
       : eventType === "offline"
       ? location.trim().length >= 2
-      : location.trim().length >= 2 ||
-        !onlineMeetingUrl ||
-        isValidUrl(onlineMeetingUrl);
+      : (hasLocation || hasMeetingUrl) && isMeetingUrlValid;
   const isRegistrationValid =
     registrationType === "internal" ||
     (registrationType === "external" && isValidUrl(registrationUrl));

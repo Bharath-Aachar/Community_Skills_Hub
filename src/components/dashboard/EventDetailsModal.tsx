@@ -15,6 +15,13 @@ import {
   Pencil,
   Sparkles,
   FileText,
+  Send,
+  FileEdit,
+  CheckCircle2,
+  XCircle,
+  Trash2,
+  Loader2,
+  Megaphone,
 } from "lucide-react";
 import { Event, EventWithOrganizer, EventStatus } from "@/types/event";
 
@@ -22,12 +29,20 @@ interface EventDetailsModalProps {
   event: Event | EventWithOrganizer | null;
   isOpen: boolean;
   onClose: () => void;
+  announcementCount?: number;
+  onStatusChange?: (event: Event, nextStatus: EventStatus) => void;
+  onDeleteEvent?: (event: Event) => void;
+  isProcessing?: boolean;
 }
 
 export default function EventDetailsModal({
   event,
   isOpen,
   onClose,
+  announcementCount = 0,
+  onStatusChange,
+  onDeleteEvent,
+  isProcessing = false,
 }: EventDetailsModalProps) {
   if (!isOpen || !event) return null;
 
@@ -317,32 +332,127 @@ export default function EventDetailsModal({
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-[#7543DF]" />
                     <span className="text-xs font-bold text-[#242136]">
-                      1-Click Community RSVP Preview
+                      Attendee Roster &amp; Registrations
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold text-white bg-[#7543DF]/70 cursor-not-allowed opacity-90"
+                  <Link
+                    href={`/admin/events/${event.id}/registrations`}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold text-white bg-[#7543DF] hover:bg-[#6332C9] transition-all"
                   >
-                    <span>Join Event</span>
-                  </button>
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Open Roster</span>
+                  </Link>
                 </div>
-                <p className="text-[11px] text-[#64607D] italic">
-                  Note: Participant RSVP handling and attendee roster management will unlock in Stage 4.
-                </p>
               </div>
             )}
+          </div>
+
+          {/* Event Announcements Strip */}
+          <div className="p-4 sm:p-5 rounded-3xl bg-[#FAF8FE] border border-purple-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#F4F0FF] text-[#7543DF] flex items-center justify-center shrink-0">
+                <Megaphone className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-black uppercase tracking-wider text-[#302063]">
+                  Event Announcements ({announcementCount})
+                </h4>
+                <p className="text-xs text-[#64607D] mt-0.5">
+                  Publish, edit, or delete updates visible to registered attendees.
+                </p>
+              </div>
+            </div>
+            <Link
+              href={`/admin/events/${event.id}/registrations#announcements`}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-[#7543DF] bg-white border border-purple-200 hover:bg-[#7543DF] hover:text-white transition-all shrink-0"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>Manage Announcements</span>
+            </Link>
           </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 sm:p-5 bg-[#FAF8FE] border-t border-purple-100 flex items-center justify-between gap-3">
-          <span className="text-[11px] text-[#64607D]">
-            Last updated {new Date(event.updated_at).toLocaleDateString()}
-          </span>
+        <div className="p-4 sm:p-5 bg-[#FAF8FE] border-t border-purple-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {event.status === "draft" && onStatusChange && (
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => onStatusChange(event, "published")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-600 hover:text-white transition-all disabled:opacity-50"
+              >
+                {isProcessing ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Send className="w-3 h-3" />
+                )}
+                <span>Publish</span>
+              </button>
+            )}
 
-          <div className="flex items-center gap-2.5">
+            {event.status === "published" && onStatusChange && (
+              <>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => onStatusChange(event, "draft")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-600 hover:text-white transition-all disabled:opacity-50"
+                >
+                  {isProcessing ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <FileEdit className="w-3 h-3" />
+                  )}
+                  <span>Unpublish</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => onStatusChange(event, "completed")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold text-[#302063] bg-[#F4F0FF] border border-purple-200 hover:bg-[#7543DF] hover:text-white transition-all disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Complete</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => onStatusChange(event, "cancelled")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold text-red-600 bg-red-50 border border-red-200 hover:bg-red-600 hover:text-white transition-all disabled:opacity-50"
+                >
+                  <XCircle className="w-3 h-3" />
+                  <span>Cancel</span>
+                </button>
+              </>
+            )}
+
+            {onDeleteEvent && (
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => onDeleteEvent(event)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold text-red-600 bg-white border border-red-200 hover:bg-red-600 hover:text-white transition-all disabled:opacity-50"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Delete</span>
+              </button>
+            )}
+
+            <span className="text-[11px] text-[#64607D]">
+              Updated {new Date(event.updated_at).toLocaleDateString()}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 shrink-0">
+            <Link
+              href={`/admin/events/${event.id}/registrations`}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-[#302063] bg-white border border-purple-200 hover:bg-[#F4F0FF] transition-all"
+            >
+              <Users className="w-3 h-3 text-[#7543DF]" />
+              <span>Roster</span>
+            </Link>
+
             <Link
               href={`/admin/events/${event.id}/edit`}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-white bg-[#7543DF] hover:bg-[#6332C9] transition-all shadow-xs active:scale-95"

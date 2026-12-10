@@ -11,6 +11,7 @@ import type {
 import {
   validateCreateEventInput,
   validateUpdateEventInput,
+  getStatusTransitionError,
 } from "./validation";
 import {
   enrichEventWithImageUrl,
@@ -22,6 +23,48 @@ const UUID_REGEX =
 
 function isValidUuid(id: string): boolean {
   return typeof id === "string" && UUID_REGEX.test(id.trim());
+}
+
+/**
+ * Fetches the authenticated user's profile roles for server-side authorization checks.
+ */
+async function getUserRoleFlags(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string
+): Promise<{ isOrganizerOrAdmin: boolean; isAdmin: boolean }> {
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("roles")
+    .eq("id", userId)
+    .maybeSingle();
+
+  const roles: string[] = profile?.roles || [];
+  const isAdmin = roles.includes("admin");
+  const isOrganizerOrAdmin = isAdmin || roles.includes("organizer");
+  return { isOrganizerOrAdmin, isAdmin };
+}
+
+/**
+ * Removes an event poster from Storage only when no event record still references it.
+ */
+async function deletePosterIfUnreferenced(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  imagePath: string
+): Promise<void> {
+  const cleanPath = imagePath.replace(/^\/+/, "").trim();
+  if (!cleanPath) return;
+
+  const { data: stillReferenced, error } = await supabase
+    .from("events")
+    .select("id")
+    .eq("image_path", cleanPath)
+    .limit(1);
+
+  if (error || (stillReferenced && stillReferenced.length > 0)) {
+    return;
+  }
+
+  await deletePosterFromStorage(supabase, cleanPath);
 }
 
 /**
@@ -501,15 +544,147 @@ export async function updateEvent(
       };
     }
 
-    // Check existing image path if updating poster to clean up replaced file
-    let previousImagePath: string | null = null;
-    if (input.image_path !== undefined) {
-      const { data: existingEvent } = await supabase
-        .from("events")
-        .select("image_path")
-        .eq("id", id.trim())
-        .maybeSingle();
-      previousImagePath = existingEvent?.image_path || null;
+    const { isOrganizerOrAdmin, isAdmin } = await getUserRoleFlags(
+      supabase,
+      user.id
+    );
+    if (!isOrganizerOrAdmin) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Permission denied. Only approved organizers or administrators can modify events.",
+          code: "FORBIDDEN",
+        },
+      };
+    }
+
+    // Fetch existing event to verify ownership, status transitions, merged invariants, and poster path
+    const { data: existingEvent, error: existingError } = await supabase
+      .from("events")
+      .select(
+        "organizer_id, title, description, category, event_type, location, online_meeting_url, start_at, end_at, registration_type, registration_url, capacity, status, image_path"
+      )
+      .eq("id", id.trim())
+      .maybeSingle();
+
+    if (existingError) {
+      return {
+        data: null,
+        error: {
+          message: existingError.message || "Failed to verify existing event.",
+          code: existingError.code,
+        },
+      };
+    }
+
+    if (!existingEvent) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Event not found or you do not have permission to modify it.",
+          code: "NOT_FOUND_OR_FORBIDDEN",
+        },
+      };
+    }
+
+    if (existingEvent.organizer_id !== user.id && !isAdmin) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Permission denied. You can only modify events that you created.",
+          code: "FORBIDDEN",
+        },
+      };
+    }
+
+    if (input.status !== undefined) {
+      const transitionError = getStatusTransitionError(
+        existingEvent.status as Event["status"],
+        input.status
+      );
+      if (transitionError) {
+        return {
+          data: null,
+          error: {
+            message: transitionError,
+            code: "INVALID_STATUS_TRANSITION",
+          },
+        };
+      }
+    }
+
+    const previousImagePath: string | null = existingEvent.image_path || null;
+
+    // Validate complete post-update state so cross-field rules return clean field errors
+    const mergedPostUpdate: CreateEventInput = {
+      title:
+        updatePayload.title !== undefined
+          ? (updatePayload.title as string)
+          : existingEvent.title,
+      description:
+        updatePayload.description !== undefined
+          ? (updatePayload.description as string)
+          : existingEvent.description,
+      category:
+        updatePayload.category !== undefined
+          ? (updatePayload.category as string)
+          : existingEvent.category,
+      event_type:
+        updatePayload.event_type !== undefined
+          ? (updatePayload.event_type as Event["event_type"])
+          : existingEvent.event_type,
+      location:
+        updatePayload.location !== undefined
+          ? (updatePayload.location as string | null)
+          : existingEvent.location,
+      online_meeting_url:
+        updatePayload.online_meeting_url !== undefined
+          ? (updatePayload.online_meeting_url as string | null)
+          : existingEvent.online_meeting_url,
+      start_at:
+        updatePayload.start_at !== undefined
+          ? (updatePayload.start_at as string)
+          : existingEvent.start_at,
+      end_at:
+        updatePayload.end_at !== undefined
+          ? (updatePayload.end_at as string)
+          : existingEvent.end_at,
+      registration_type:
+        updatePayload.registration_type !== undefined
+          ? (updatePayload.registration_type as Event["registration_type"])
+          : existingEvent.registration_type,
+      registration_url:
+        updatePayload.registration_url !== undefined
+          ? (updatePayload.registration_url as string | null)
+          : existingEvent.registration_url,
+      capacity:
+        updatePayload.capacity !== undefined
+          ? (updatePayload.capacity as number | null)
+          : existingEvent.capacity,
+      status:
+        updatePayload.status !== undefined
+          ? (updatePayload.status as Event["status"])
+          : existingEvent.status,
+      image_path:
+        updatePayload.image_path !== undefined
+          ? (updatePayload.image_path as string | null)
+          : existingEvent.image_path,
+    };
+
+    const mergedValidation = validateCreateEventInput(mergedPostUpdate);
+    if (!mergedValidation.isValid) {
+      return {
+        data: null,
+        error: {
+          message:
+            mergedValidation.errorMessage || "Event update validation failed.",
+          code: "VALIDATION_ERROR",
+          fieldErrors: mergedValidation.fieldErrors,
+        },
+      };
     }
 
     const { data, error } = await supabase
@@ -544,12 +719,13 @@ export async function updateEvent(
       };
     }
 
-    // Clean up replaced poster file if new path is different
+    // Clean up replaced poster file only if no other event still references it
     if (
+      input.image_path !== undefined &&
       previousImagePath &&
       previousImagePath !== (updatePayload.image_path ?? null)
     ) {
-      await deletePosterFromStorage(supabase, previousImagePath);
+      await deletePosterIfUnreferenced(supabase, previousImagePath);
     }
 
     return {
@@ -608,12 +784,59 @@ export async function deleteEvent(
       };
     }
 
-    // Query event first to retrieve image_path for storage cleanup
-    const { data: eventToDelete } = await supabase
+    const { isOrganizerOrAdmin, isAdmin } = await getUserRoleFlags(
+      supabase,
+      user.id
+    );
+    if (!isOrganizerOrAdmin) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Permission denied. Only approved organizers or administrators can delete events.",
+          code: "FORBIDDEN",
+        },
+      };
+    }
+
+    // Query event first to verify ownership and retrieve image_path for storage cleanup
+    const { data: eventToDelete, error: fetchError } = await supabase
       .from("events")
-      .select("image_path")
+      .select("organizer_id, image_path")
       .eq("id", id.trim())
       .maybeSingle();
+
+    if (fetchError) {
+      return {
+        data: null,
+        error: {
+          message: fetchError.message || "Failed to verify event for deletion.",
+          code: fetchError.code,
+        },
+      };
+    }
+
+    if (!eventToDelete) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Event not found or you do not have permission to delete it.",
+          code: "NOT_FOUND_OR_FORBIDDEN",
+        },
+      };
+    }
+
+    if (eventToDelete.organizer_id !== user.id && !isAdmin) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Permission denied. You can only delete events that you created.",
+          code: "FORBIDDEN",
+        },
+      };
+    }
 
     const { error, count } = await supabase
       .from("events")
@@ -645,9 +868,9 @@ export async function deleteEvent(
       };
     }
 
-    // If deletion succeeded and event had a poster, clean it up from storage
+    // If deletion succeeded and event had a poster, clean it up if unreferenced
     if (eventToDelete?.image_path) {
-      await deletePosterFromStorage(supabase, eventToDelete.image_path);
+      await deletePosterIfUnreferenced(supabase, eventToDelete.image_path);
     }
 
     return {

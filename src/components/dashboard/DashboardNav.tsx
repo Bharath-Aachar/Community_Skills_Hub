@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Logo from "@/components/Logo";
 import {
+  BarChart3,
   CalendarDays,
   Plus,
   Users,
@@ -68,6 +69,14 @@ export default function DashboardNav({
           </a>
 
           <a
+            href="#analytics"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#64607D] hover:text-[#7543DF] hover:bg-white/70 transition-all"
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Analytics</span>
+          </a>
+
+          <a
             href="#my-events"
             className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#64607D] hover:text-[#7543DF] hover:bg-white/70 transition-all"
           >
@@ -82,6 +91,16 @@ export default function DashboardNav({
             <Plus className="w-3.5 h-3.5 text-[#7543DF]" />
             <span>Create Event</span>
           </Link>
+
+          {roles.includes("admin") && (
+            <Link
+              href="/admin/oversight"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-[#302063] bg-purple-100/80 hover:bg-[#7543DF] hover:text-white transition-all"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin Oversight</span>
+            </Link>
+          )}
 
           <button
             type="button"
@@ -170,6 +189,14 @@ export default function DashboardNav({
               <span>Overview</span>
             </a>
             <a
+              href="#analytics"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center gap-2 p-2.5 rounded-xl text-xs font-semibold text-[#242136] hover:bg-[#F4F0FF]"
+            >
+              <BarChart3 className="w-4 h-4 text-[#7543DF]" />
+              <span>Analytics</span>
+            </a>
+            <a
               href="#my-events"
               onClick={() => setMobileMenuOpen(false)}
               className="flex items-center gap-2 p-2.5 rounded-xl text-xs font-semibold text-[#242136] hover:bg-[#F4F0FF]"
@@ -185,6 +212,16 @@ export default function DashboardNav({
               <Plus className="w-4 h-4 text-[#7543DF]" />
               <span>Create Event</span>
             </Link>
+            {roles.includes("admin") && (
+              <Link
+                href="/admin/oversight"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-2 p-2.5 rounded-xl text-xs font-bold text-[#302063] bg-[#F4F0FF] text-left"
+              >
+                <ShieldCheck className="w-4 h-4 text-[#7543DF]" />
+                <span>Admin Oversight</span>
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => {

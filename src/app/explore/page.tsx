@@ -1,63 +1,135 @@
 import type { Metadata } from "next";
-import { Users, LogOut } from "lucide-react";
-import PlaceholderPage from "@/components/PlaceholderPage";
+import Navbar from "@/components/Navbar";
+import Footer from "@/components/Footer";
+import ExploreEventsClient from "@/components/explore/ExploreEventsClient";
 import { createClient } from "@/lib/supabase/server";
+import { getPublishedEvents } from "@/lib/events";
+import {
+  getEventRegistrationCounts,
+  getMyRegistrations,
+} from "@/lib/registrations";
+import { getMyEventAnnouncements } from "@/lib/announcements";
+import type { EventWithOrganizer } from "@/types/event";
+import type { EventAnnouncement } from "@/types/announcement";
+import type {
+  EventRegistration,
+  EventRegistrationCounts,
+} from "@/types/registration";
 
 export const metadata: Metadata = {
-  title: "Participant Portal | Community Skills Hub",
+  title: "Explore Events | Community Skills Hub",
   description:
-    "Discover community events, register for workshops, and track your learning journey.",
+    "Discover published community events, workshops, and meetups, and register directly.",
 };
 
+export const dynamic = "force-dynamic";
+
 export default async function ExplorePage() {
+  let isAuthenticated = false;
+  let userName: string | null = null;
   let userEmail: string | null = null;
+  let isOrganizerOrAdmin = false;
+
+  let events: EventWithOrganizer[] = [];
+  let fetchError: string | null = null;
+  const initialRegistrations: Record<string, EventRegistration> = {};
+  let initialCounts: Record<string, EventRegistrationCounts> = {};
+  let initialAnnouncements: Record<string, EventAnnouncement[]> = {};
 
   try {
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
-    userEmail = user?.email || null;
-  } catch {
-    // If not authenticated or env vars missing, continue showing placeholder
+
+    if (!authError && user) {
+      isAuthenticated = true;
+      userEmail = user.email ?? null;
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("full_name, roles")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const roles: string[] = Array.isArray(profile?.roles)
+        ? profile.roles
+        : [];
+      isOrganizerOrAdmin =
+        roles.includes("organizer") || roles.includes("admin");
+      userName =
+        profile?.full_name || user.email?.split("@")[0] || "Participant";
+
+      const myRegResult = await getMyRegistrations({ limit: 100 });
+      if (myRegResult.data) {
+        const registeredIds: string[] = [];
+        for (const reg of myRegResult.data) {
+          initialRegistrations[reg.event_id] = {
+            id: reg.id,
+            event_id: reg.event_id,
+            participant_id: reg.participant_id,
+            status: reg.status,
+            registered_at: reg.registered_at,
+            waitlisted_at: reg.waitlisted_at,
+            cancelled_at: reg.cancelled_at,
+            created_at: reg.created_at,
+            updated_at: reg.updated_at,
+          };
+          if (reg.status === "registered") {
+            registeredIds.push(reg.event_id);
+          }
+        }
+
+        if (registeredIds.length > 0) {
+          const announcementsResult =
+            await getMyEventAnnouncements(registeredIds);
+          if (announcementsResult.data) {
+            initialAnnouncements = announcementsResult.data;
+          }
+        }
+      }
+    }
+
+    const eventsResult = await getPublishedEvents({ limit: 50 });
+    if (eventsResult.error) {
+      fetchError = eventsResult.error.message;
+    } else {
+      events = (eventsResult.data || []).filter(
+        (event) => event.status === "published"
+      );
+    }
+
+    if (events.length > 0) {
+      const countsResult = await getEventRegistrationCounts(
+        events.map((e) => e.id)
+      );
+      if (countsResult.data) {
+        initialCounts = countsResult.data;
+      }
+    }
+  } catch (err) {
+    fetchError =
+      err instanceof Error
+        ? err.message
+        : "Unable to load published events at this time.";
   }
 
   return (
-    <PlaceholderPage
-      badge={userEmail ? "Signed In as Participant" : "Participant Portal"}
-      title="Participant Experience"
-      subtitle={
-        userEmail
-          ? `Welcome, ${userEmail}`
-          : "Explore Events & Manage Learning"
-      }
-      description={
-        userEmail
-          ? "You are authenticated as a participant. Event discovery, catalog filtering, and registration modules will be fully enabled in Stage 3."
-          : "The Participant Hub is being prepared. Soon you'll be able to browse workshops, register in one click, bookmark upcoming hackathons, and track your learning milestones."
-      }
-      icon={Users}
-      targetRole="Participants"
-      expectedFeatures={[
-        "Interactive event catalog with category and date filtering",
-        "One-click workshop registrations and ticket confirmations",
-        "Save and bookmark external community opportunities",
-        "Personal milestone tracker and calendar synchronization",
-        "Future AI-powered Event Tracker",
-      ]}
-      secondaryAction={
-        userEmail ? (
-          <form action="/auth/signout" method="POST" className="w-full sm:w-auto">
-            <button
-              type="submit"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#242136] bg-white hover:bg-[#F4F0FF] hover:text-[#7543DF] border border-purple-200 rounded-xl transition-all duration-200"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Sign Out</span>
-            </button>
-          </form>
-        ) : undefined
-      }
-    />
+    <div className="min-h-screen flex flex-col bg-[#FAF8FE]">
+      <Navbar />
+      <ExploreEventsClient
+        events={events}
+        initialRegistrations={initialRegistrations}
+        initialCounts={initialCounts}
+        initialAnnouncements={initialAnnouncements}
+        isAuthenticated={isAuthenticated}
+        userName={userName}
+        userEmail={userEmail}
+        isOrganizerOrAdmin={isOrganizerOrAdmin}
+        fetchError={fetchError}
+      />
+      <Footer />
+    </div>
   );
 }

@@ -1,8 +1,14 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getOrganizerEvents } from "@/lib/events";
+import { getEventRegistrationCounts } from "@/lib/registrations";
+import { getEventsAttendanceCounts } from "@/lib/attendance";
+import { getEventAnnouncementCountsForOrganizer } from "@/lib/announcements";
+import { computeOrganizerAnalytics } from "@/lib/analytics";
 import OrganizerDashboardClient from "@/components/dashboard/OrganizerDashboardClient";
 import { Event } from "@/types/event";
+import type { EventRegistrationCounts } from "@/types/registration";
+import type { EventAttendanceSummary } from "@/types/attendance";
 
 export const metadata = {
   title: "Organizer Dashboard | Community Skills Hub",
@@ -44,12 +50,41 @@ export default async function AdminDashboardPage() {
   const events: Event[] = eventsResult.data || [];
   const fetchError: string | null = eventsResult.error?.message || null;
 
-  // 4. Calculate real database-backed metrics (no fake statistics)
+  // Fetch live registration, attendance, and announcement counts per event
+  let registrationCounts: Record<string, EventRegistrationCounts> = {};
+  let attendanceCounts: Record<string, EventAttendanceSummary> = {};
+  let announcementCounts: Record<string, number> = {};
+  if (events.length > 0) {
+    const eventIds = events.map((e) => e.id);
+    const [countsResult, attendanceResult, announcementResult] = await Promise.all([
+      getEventRegistrationCounts(eventIds),
+      getEventsAttendanceCounts(eventIds),
+      getEventAnnouncementCountsForOrganizer(eventIds),
+    ]);
+    if (countsResult.data) {
+      registrationCounts = countsResult.data;
+    }
+    if (attendanceResult.data) {
+      attendanceCounts = attendanceResult.data;
+    }
+    if (announcementResult.data) {
+      announcementCounts = announcementResult.data;
+    }
+  }
+
+  // 4. Calculate real database-backed metrics & analytics (no fake statistics)
+  const analytics = computeOrganizerAnalytics(
+    events,
+    registrationCounts,
+    attendanceCounts,
+    new Date().toISOString()
+  );
+
   const metrics = {
-    total: events.length,
-    published: events.filter((e) => e.status === "published").length,
-    draft: events.filter((e) => e.status === "draft").length,
-    completed: events.filter((e) => e.status === "completed").length,
+    total: analytics.overview.totalEvents,
+    published: analytics.overview.publishedEvents,
+    draft: analytics.overview.draftEvents,
+    completed: analytics.overview.completedEvents,
   };
 
   const displayName = profile?.full_name || user.email?.split("@")[0] || "Organizer";
@@ -62,6 +97,10 @@ export default async function AdminDashboardPage() {
       roles={roles}
       events={events}
       metrics={metrics}
+      analytics={analytics}
+      registrationCounts={registrationCounts}
+      attendanceCounts={attendanceCounts}
+      announcementCounts={announcementCounts}
       fetchError={fetchError}
     />
   );

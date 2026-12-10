@@ -17,6 +17,59 @@ const VALID_REGISTRATION_TYPES: RegistrationType[] = ["internal", "external"];
 const VALID_STATUSES: EventStatus[] = ["draft", "published", "completed", "cancelled"];
 
 /**
+ * Allowed event status transitions from an existing status.
+ * Terminal states ('cancelled', 'completed') cannot transition to another status.
+ */
+export const ALLOWED_STATUS_TRANSITIONS: Record<
+  EventStatus,
+  readonly EventStatus[]
+> = {
+  draft: ["published"],
+  published: ["draft", "cancelled", "completed"],
+  cancelled: [],
+  completed: [],
+};
+
+/**
+ * Checks whether transitioning from currentStatus to nextStatus is permitted.
+ * Same-status updates (editing fields without changing status) are allowed.
+ */
+export function isValidEventStatusTransition(
+  currentStatus: EventStatus,
+  nextStatus: EventStatus
+): boolean {
+  if (!VALID_STATUSES.includes(nextStatus)) {
+    return false;
+  }
+  if (currentStatus === nextStatus) {
+    return true;
+  }
+  return ALLOWED_STATUS_TRANSITIONS[currentStatus]?.includes(nextStatus) ?? false;
+}
+
+/**
+ * Returns a descriptive error message when a status transition is invalid, or null if valid.
+ */
+export function getStatusTransitionError(
+  currentStatus: EventStatus,
+  nextStatus: EventStatus
+): string | null {
+  if (!VALID_STATUSES.includes(nextStatus)) {
+    return "Status must be 'draft', 'published', 'completed', or 'cancelled'.";
+  }
+  if (isValidEventStatusTransition(currentStatus, nextStatus)) {
+    return null;
+  }
+  if (currentStatus === "cancelled" || currentStatus === "completed") {
+    return `Events marked as '${currentStatus}' cannot transition to '${nextStatus}'.`;
+  }
+  if (currentStatus === "draft") {
+    return `Draft events cannot transition directly to '${nextStatus}'. Publish the event first or delete the draft.`;
+  }
+  return `Cannot transition event from '${currentStatus}' to '${nextStatus}'.`;
+}
+
+/**
  * Validates whether a string is a well-formed HTTP or HTTPS URL.
  */
 export function isValidUrl(url: string | null | undefined): boolean {
@@ -38,32 +91,107 @@ export function isValidIsoDate(dateString: string | null | undefined): boolean {
   return !Number.isNaN(timestamp);
 }
 
+function validateTitleField(
+  title: unknown,
+  fieldErrors: Record<string, string>,
+  isUpdate = false
+): void {
+  if (typeof title !== "string" || title.trim().length < 3) {
+    fieldErrors.title = isUpdate
+      ? "Event title must be at least 3 characters long."
+      : "Event title is required and must be at least 3 characters long.";
+  } else if (title.trim().length > 200) {
+    fieldErrors.title = "Event title cannot exceed 200 characters.";
+  }
+}
+
+function validateCategoryField(
+  category: unknown,
+  fieldErrors: Record<string, string>,
+  isUpdate = false
+): void {
+  if (typeof category !== "string" || category.trim().length < 2) {
+    fieldErrors.category = isUpdate
+      ? "Category must be at least 2 characters long."
+      : "Category is required and must be at least 2 characters long.";
+  } else if (category.trim().length > 60) {
+    fieldErrors.category = "Category cannot exceed 60 characters.";
+  }
+}
+
+function validateVenueFields(
+  eventType: EventType,
+  location: string | null | undefined,
+  onlineMeetingUrl: string | null | undefined,
+  fieldErrors: Record<string, string>
+): void {
+  if (eventType === "offline") {
+    if (!location || typeof location !== "string" || location.trim().length < 2) {
+      fieldErrors.location =
+        "Physical venue location is required for in-person events.";
+    }
+  } else if (eventType === "online") {
+    if (onlineMeetingUrl && !isValidUrl(onlineMeetingUrl)) {
+      fieldErrors.online_meeting_url =
+        "Please enter a valid HTTP/HTTPS online meeting URL.";
+    }
+  } else if (eventType === "hybrid") {
+    const hasLocation = typeof location === "string" && location.trim().length > 0;
+    const hasMeetingUrl =
+      typeof onlineMeetingUrl === "string" && onlineMeetingUrl.trim().length > 0;
+
+    if (!hasLocation && !hasMeetingUrl) {
+      fieldErrors.location =
+        "Hybrid events must specify at least a venue location or meeting URL.";
+    }
+    if (onlineMeetingUrl && !isValidUrl(onlineMeetingUrl)) {
+      fieldErrors.online_meeting_url =
+        "Please enter a valid HTTP/HTTPS online meeting URL.";
+    }
+  }
+}
+
+function validateRegistrationFields(
+  regType: RegistrationType,
+  registrationUrl: string | null | undefined,
+  fieldErrors: Record<string, string>
+): void {
+  if (!VALID_REGISTRATION_TYPES.includes(regType)) {
+    fieldErrors.registration_type =
+      "Registration type must be 'internal' or 'external'.";
+    return;
+  }
+
+  if (regType === "external") {
+    if (!registrationUrl || typeof registrationUrl !== "string" || !registrationUrl.trim()) {
+      fieldErrors.registration_url =
+        "Registration URL is required for external registrations.";
+    } else if (!isValidUrl(registrationUrl)) {
+      fieldErrors.registration_url =
+        "Please enter a valid HTTP/HTTPS registration URL.";
+    }
+  } else if (registrationUrl && !isValidUrl(registrationUrl)) {
+    fieldErrors.registration_url =
+      "Please enter a valid HTTP/HTTPS registration URL.";
+  }
+}
+
 /**
  * Comprehensive input validator for event creation.
  */
 export function validateCreateEventInput(input: CreateEventInput): ValidationResult {
   const fieldErrors: Record<string, string> = {};
 
-  // 1. Title validation
-  if (!input.title || typeof input.title !== "string" || input.title.trim().length < 3) {
-    fieldErrors.title = "Event title is required and must be at least 3 characters long.";
-  } else if (input.title.trim().length > 200) {
-    fieldErrors.title = "Event title cannot exceed 200 characters.";
-  }
+  // 1. Title & Category validation
+  validateTitleField(input.title, fieldErrors);
+  validateCategoryField(input.category, fieldErrors);
 
-  // 2. Category validation
-  if (!input.category || typeof input.category !== "string" || input.category.trim().length < 2) {
-    fieldErrors.category = "Category is required and must be at least 2 characters long.";
-  } else if (input.category.trim().length > 60) {
-    fieldErrors.category = "Category cannot exceed 60 characters.";
-  }
-
-  // 3. Event Type validation
+  // 2. Event Type validation
   if (!input.event_type || !VALID_EVENT_TYPES.includes(input.event_type)) {
     fieldErrors.event_type = "Event type must be 'online', 'offline', or 'hybrid'.";
   }
 
-  // 4. Dates validation
+  // 3. Dates validation
   const hasValidStart = isValidIsoDate(input.start_at);
   const hasValidEnd = isValidIsoDate(input.end_at);
 
@@ -84,51 +212,33 @@ export function validateCreateEventInput(input: CreateEventInput): ValidationRes
     }
   }
 
-  // 5. Venue / Location and Meeting URL validation
-  if (input.event_type === "offline") {
-    if (!input.location || input.location.trim().length < 2) {
-      fieldErrors.location = "Physical venue location is required for in-person events.";
-    }
-  } else if (input.event_type === "online") {
-    if (input.online_meeting_url && !isValidUrl(input.online_meeting_url)) {
-      fieldErrors.online_meeting_url = "Please enter a valid HTTP/HTTPS online meeting URL.";
-    }
-  } else if (input.event_type === "hybrid") {
-    if (!input.location && !input.online_meeting_url) {
-      fieldErrors.location = "Hybrid events must specify at least a venue location or meeting URL.";
-    }
-    if (input.online_meeting_url && !isValidUrl(input.online_meeting_url)) {
-      fieldErrors.online_meeting_url = "Please enter a valid HTTP/HTTPS online meeting URL.";
-    }
+  // 4. Venue / Location and Meeting URL validation
+  if (input.event_type && VALID_EVENT_TYPES.includes(input.event_type)) {
+    validateVenueFields(
+      input.event_type,
+      input.location,
+      input.online_meeting_url,
+      fieldErrors
+    );
   }
 
-  // 6. Registration Type & URL validation
+  // 5. Registration Type & URL validation
   const regType = input.registration_type || "internal";
-  if (!VALID_REGISTRATION_TYPES.includes(regType)) {
-    fieldErrors.registration_type = "Registration type must be 'internal' or 'external'.";
-  }
+  validateRegistrationFields(regType, input.registration_url, fieldErrors);
 
-  if (regType === "external") {
-    if (!input.registration_url || !input.registration_url.trim()) {
-      fieldErrors.registration_url = "Registration URL is required for external registrations.";
-    } else if (!isValidUrl(input.registration_url)) {
-      fieldErrors.registration_url = "Please enter a valid HTTP/HTTPS registration URL.";
-    }
-  }
-
-  // 7. Capacity validation
+  // 6. Capacity validation
   if (input.capacity !== undefined && input.capacity !== null) {
     if (!Number.isInteger(input.capacity) || input.capacity <= 0) {
       fieldErrors.capacity = "Event capacity must be a positive whole number.";
     }
   }
 
-  // 8. Status validation
+  // 7. Status validation
   if (input.status && !VALID_STATUSES.includes(input.status)) {
     fieldErrors.status = "Status must be 'draft', 'published', 'completed', or 'cancelled'.";
   }
 
-  // 9. Image path validation
+  // 8. Image path validation
   if (input.image_path !== undefined && input.image_path !== null) {
     if (typeof input.image_path !== "string" || input.image_path.trim().length > 500) {
       fieldErrors.image_path = "Image path must not exceed 500 characters.";
@@ -153,19 +263,11 @@ export function validateUpdateEventInput(input: UpdateEventInput): ValidationRes
   const fieldErrors: Record<string, string> = {};
 
   if (input.title !== undefined) {
-    if (typeof input.title !== "string" || input.title.trim().length < 3) {
-      fieldErrors.title = "Event title must be at least 3 characters long.";
-    } else if (input.title.trim().length > 200) {
-      fieldErrors.title = "Event title cannot exceed 200 characters.";
-    }
+    validateTitleField(input.title, fieldErrors, true);
   }
 
   if (input.category !== undefined) {
-    if (typeof input.category !== "string" || input.category.trim().length < 2) {
-      fieldErrors.category = "Category must be at least 2 characters long.";
-    } else if (input.category.trim().length > 60) {
-      fieldErrors.category = "Category cannot exceed 60 characters.";
-    }
+    validateCategoryField(input.category, fieldErrors, true);
   }
 
   if (input.event_type !== undefined && !VALID_EVENT_TYPES.includes(input.event_type)) {
@@ -186,14 +288,39 @@ export function validateUpdateEventInput(input: UpdateEventInput): ValidationRes
     }
   }
 
-  if (input.location !== undefined && input.location !== null) {
-    if (typeof input.location !== "string" || (input.event_type === "offline" && input.location.trim().length < 2)) {
-      fieldErrors.location = "Physical venue location is required for in-person events.";
-    }
+  if (input.location !== undefined && input.location !== null && typeof input.location !== "string") {
+    fieldErrors.location = "Physical venue location must be a valid string.";
   }
 
-  if (input.online_meeting_url && !isValidUrl(input.online_meeting_url)) {
+  if (
+    input.online_meeting_url !== undefined &&
+    input.online_meeting_url !== null &&
+    (typeof input.online_meeting_url !== "string" ||
+      (input.online_meeting_url.trim() !== "" && !isValidUrl(input.online_meeting_url)))
+  ) {
     fieldErrors.online_meeting_url = "Please enter a valid HTTP/HTTPS meeting URL.";
+  }
+
+  if (input.event_type === "offline") {
+    if (
+      input.location !== undefined &&
+      (!input.location || typeof input.location !== "string" || input.location.trim().length < 2)
+    ) {
+      fieldErrors.location = "Physical venue location is required for in-person events.";
+    }
+  } else if (input.event_type === "hybrid") {
+    if (input.location !== undefined && input.online_meeting_url !== undefined) {
+      const hasLocation =
+        typeof input.location === "string" && input.location.trim().length > 0;
+      const hasMeetingUrl =
+        typeof input.online_meeting_url === "string" &&
+        input.online_meeting_url.trim().length > 0;
+
+      if (!hasLocation && !hasMeetingUrl) {
+        fieldErrors.location =
+          "Hybrid events must specify at least a venue location or meeting URL.";
+      }
+    }
   }
 
   if (input.registration_type !== undefined && !VALID_REGISTRATION_TYPES.includes(input.registration_type)) {
@@ -201,10 +328,25 @@ export function validateUpdateEventInput(input: UpdateEventInput): ValidationRes
   }
 
   if (input.registration_type === "external") {
-    if (input.registration_url !== undefined && (!input.registration_url || !isValidUrl(input.registration_url))) {
-      fieldErrors.registration_url = "A valid HTTP/HTTPS registration URL is required for external registrations.";
+    if (input.registration_url !== undefined) {
+      if (
+        !input.registration_url ||
+        typeof input.registration_url !== "string" ||
+        !input.registration_url.trim()
+      ) {
+        fieldErrors.registration_url =
+          "Registration URL is required for external registrations.";
+      } else if (!isValidUrl(input.registration_url)) {
+        fieldErrors.registration_url =
+          "Please enter a valid HTTP/HTTPS registration URL.";
+      }
     }
-  } else if (input.registration_url && !isValidUrl(input.registration_url)) {
+  } else if (
+    input.registration_url !== undefined &&
+    input.registration_url !== null &&
+    (typeof input.registration_url !== "string" ||
+      (input.registration_url.trim() !== "" && !isValidUrl(input.registration_url)))
+  ) {
     fieldErrors.registration_url = "Please enter a valid HTTP/HTTPS registration URL.";
   }
 
