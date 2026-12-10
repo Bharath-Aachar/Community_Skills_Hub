@@ -8,7 +8,6 @@ import Footer from "@/components/Footer";
 import AuthCard from "@/components/auth/AuthCard";
 import AuthInput from "@/components/auth/AuthInput";
 import PasswordInput from "@/components/auth/PasswordInput";
-import { createClient } from "@/lib/supabase/client";
 import { ShieldCheck, AlertCircle, Loader2, ArrowRight } from "lucide-react";
 
 function AdminLoginForm() {
@@ -61,78 +60,32 @@ function AdminLoginForm() {
     setIsSubmitting(true);
 
     try {
-      const supabase = createClient();
-
-      // Step 1: Authenticate with Supabase Auth
-      const { data: authData, error: authError } =
-        await supabase.auth.signInWithPassword({
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
           email: email.trim(),
           password,
-        });
+          portal: "organizer",
+        }),
+      });
 
-      if (authError) {
-        if (
-          authError.message.toLowerCase().includes("invalid login credentials")
-        ) {
-          setGeneralError(
-            "Invalid organizer credentials. Please check your email and password."
-          );
-        } else {
-          setGeneralError(authError.message);
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        if (response.status === 403 || data?.code === "FORBIDDEN_PORTAL") {
+          setIsDenied(true);
         }
-        return;
-      }
-
-      if (!authData.user) {
-        setGeneralError("Authentication failed. No user record returned.");
-        return;
-      }
-
-      // Step 2: Retrieve verified user identity
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
-
-      if (userError || !user) {
-        await supabase.auth.signOut();
-        setGeneralError("Unable to verify account credentials.");
-        return;
-      }
-
-      // Step 3: Fetch profile from server to check assigned roles
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("roles, full_name")
-        .eq("id", user.id)
-        .single();
-
-      if (profileError || !profile) {
-        // If profile doesn't exist yet or query fails, sign out
-        await supabase.auth.signOut();
         setGeneralError(
-          "Access Denied: Organizer profile not found or permissions unassigned."
+          data?.error ||
+            "Invalid organizer credentials. Please check your email and password."
         );
-        setIsDenied(true);
         return;
       }
 
-      // Step 4: Verify whether roles contain organizer or admin
-      const roles: string[] = profile.roles || [];
-      const hasOrganizerAccess =
-        roles.includes("organizer") || roles.includes("admin");
-
-      if (!hasOrganizerAccess) {
-        // Step 5: If unauthorized, immediately sign out and show access-denied
-        await supabase.auth.signOut();
-        setGeneralError(
-          "Access Denied: Your account currently has participant permissions only. Organizer credentials are required for this portal."
-        );
-        setIsDenied(true);
-        return;
-      }
-
-      // Step 6: Authorized organizer -> redirect to organizer dashboard
+      // Authorized organizer -> redirect to organizer dashboard
       router.push("/admin/dashboard");
       router.refresh();
     } catch (err: unknown) {

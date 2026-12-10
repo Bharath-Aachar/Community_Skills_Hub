@@ -9,7 +9,7 @@ export default function RoleSelectionCards() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 items-stretch">
         {/* Card 1 — Participant */}
         <Link
-          href="/explore"
+          href="/participant"
           className="group relative flex flex-col justify-between bg-white rounded-2xl p-6 sm:p-8 border border-purple-100/90 shadow-xl shadow-purple-950/10 hover:shadow-2xl hover:shadow-[#7543DF]/20 hover:-translate-y-1.5 transition-all duration-300 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#7543DF]/40 text-left cursor-pointer"
           aria-label="Continue as Participant - Explore opportunities, register for events, and track your journey."
         >

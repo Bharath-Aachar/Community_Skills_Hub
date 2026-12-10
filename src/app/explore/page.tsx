@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ExploreEventsClient from "@/components/explore/ExploreEventsClient";
 import { createClient } from "@/lib/supabase/server";
-import { getPublishedEvents } from "@/lib/events";
+import { getVerifiedJwtFromCookies } from "@/lib/auth/session";
+import { getAllPublishedEvents } from "@/lib/events";
 import {
   getEventRegistrationCounts,
   getMyRegistrations,
@@ -25,16 +27,24 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function ExplorePage() {
-  let isAuthenticated = false;
-  let userName: string | null = null;
-  let userEmail: string | null = null;
-  let isOrganizerOrAdmin = false;
+  const jwtPayload = await getVerifiedJwtFromCookies();
+  let isAuthenticated = Boolean(jwtPayload);
+  let userEmail: string | null = jwtPayload?.email || null;
+  let userName: string | null =
+    jwtPayload?.full_name ||
+    (userEmail ? userEmail.split("@")[0] : null);
+  let isOrganizerOrAdmin = Boolean(
+    jwtPayload?.roles?.includes("organizer") ||
+      jwtPayload?.roles?.includes("admin")
+  );
 
   let events: EventWithOrganizer[] = [];
   let fetchError: string | null = null;
   const initialRegistrations: Record<string, EventRegistration> = {};
   let initialCounts: Record<string, EventRegistrationCounts> = {};
   let initialAnnouncements: Record<string, EventAnnouncement[]> = {};
+
+  let hasSupabaseUser = false;
 
   try {
     const supabase = await createClient();
@@ -44,8 +54,9 @@ export default async function ExplorePage() {
     } = await supabase.auth.getUser();
 
     if (!authError && user) {
+      hasSupabaseUser = true;
       isAuthenticated = true;
-      userEmail = user.email ?? null;
+      userEmail = user.email ?? userEmail;
 
       const { data: profile } = await supabase
         .from("profiles")
@@ -55,12 +66,30 @@ export default async function ExplorePage() {
 
       const roles: string[] = Array.isArray(profile?.roles)
         ? profile.roles
-        : [];
+        : jwtPayload?.roles || [];
       isOrganizerOrAdmin =
         roles.includes("organizer") || roles.includes("admin");
-      userName =
-        profile?.full_name || user.email?.split("@")[0] || "Participant";
 
+      const metaName =
+        typeof user.user_metadata?.full_name === "string"
+          ? user.user_metadata.full_name.trim()
+          : "";
+      userName =
+        profile?.full_name ||
+        jwtPayload?.full_name ||
+        metaName ||
+        (userEmail ? userEmail.split("@")[0] : "Participant");
+    }
+  } catch {
+    // Treated as unauthenticated and redirected below if no valid JWT exists
+  }
+
+  if (!isAuthenticated) {
+    redirect("/participant");
+  }
+
+  try {
+    if (hasSupabaseUser) {
       const myRegResult = await getMyRegistrations({ limit: 100 });
       if (myRegResult.data) {
         const registeredIds: string[] = [];
@@ -91,7 +120,7 @@ export default async function ExplorePage() {
       }
     }
 
-    const eventsResult = await getPublishedEvents({ limit: 50 });
+    const eventsResult = await getAllPublishedEvents();
     if (eventsResult.error) {
       fetchError = eventsResult.error.message;
     } else {

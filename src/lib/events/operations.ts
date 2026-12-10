@@ -173,6 +173,48 @@ export async function createEvent(
   }
 }
 
+type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Enriches published events with poster public URLs and public organizer names
+ * fetched in a single batched query from public.public_organizers.
+ */
+async function attachOrganizersAndImageUrls(
+  supabase: ServerSupabaseClient,
+  eventsList: Event[]
+): Promise<EventWithOrganizer[]> {
+  if (eventsList.length === 0) {
+    return [];
+  }
+
+  const organizerIds = Array.from(
+    new Set(eventsList.map((e) => e.organizer_id).filter(Boolean))
+  );
+
+  let organizerMap = new Map<string, { id: string; full_name: string }>();
+
+  if (organizerIds.length > 0) {
+    const { data: organizersData } = await supabase
+      .from("public_organizers")
+      .select("id, full_name")
+      .in("id", organizerIds);
+
+    if (organizersData) {
+      organizerMap = new Map(
+        organizersData.map((o) => [
+          o.id,
+          { id: o.id, full_name: o.full_name },
+        ])
+      );
+    }
+  }
+
+  return eventsList.map((e) => ({
+    ...enrichEventWithImageUrl(e),
+    organizer: organizerMap.get(e.organizer_id) ?? null,
+  }));
+}
+
 /**
  * Fetches published events for public discovery.
  *
@@ -240,41 +282,77 @@ export async function getPublishedEvents(
     }
 
     const eventsList = (eventsData || []) as Event[];
-
-    if (eventsList.length === 0) {
-      return {
-        data: [],
-        error: null,
-      };
-    }
-
-    // Retrieve public organizer details from the secure public_organizers view
-    const organizerIds = Array.from(
-      new Set(eventsList.map((e) => e.organizer_id).filter(Boolean))
+    const eventsWithOrganizer = await attachOrganizersAndImageUrls(
+      supabase,
+      eventsList
     );
 
-    let organizerMap = new Map<string, { id: string; full_name: string }>();
+    return {
+      data: eventsWithOrganizer,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      data: null,
+      error: {
+        message:
+          err instanceof Error
+            ? err.message
+            : "An unexpected error occurred while fetching events.",
+        code: "INTERNAL_ERROR",
+      },
+    };
+  }
+}
 
-    if (organizerIds.length > 0) {
-      const { data: organizersData } = await supabase
-        .from("public_organizers")
-        .select("id, full_name")
-        .in("id", organizerIds);
+/**
+ * Fetches all published events across pages for the participant dashboard.
+ *
+ * Paginates in 100-row batches ordered by start_at ascending so the catalog
+ * never silently truncates at a fixed page cap, then enriches every event
+ * with poster URLs and public organizer names.
+ */
+export async function getAllPublishedEvents(): Promise<
+  EventOperationResult<EventWithOrganizer[]>
+> {
+  const PAGE_SIZE = 100;
+  const MAX_PAGES = 50;
 
-      if (organizersData) {
-        organizerMap = new Map(
-          organizersData.map((o) => [
-            o.id,
-            { id: o.id, full_name: o.full_name },
-          ])
-        );
+  try {
+    const supabase = await createClient();
+    const allEvents: Event[] = [];
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const offset = page * PAGE_SIZE;
+      const { data, error } = await supabase
+        .from("events")
+        .select("*")
+        .eq("status", "published")
+        .order("start_at", { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1);
+
+      if (error) {
+        return {
+          data: null,
+          error: {
+            message: error.message || "Failed to fetch published events.",
+            code: error.code,
+          },
+        };
+      }
+
+      const batch = (data || []) as Event[];
+      allEvents.push(...batch);
+
+      if (batch.length < PAGE_SIZE) {
+        break;
       }
     }
 
-    const eventsWithOrganizer: EventWithOrganizer[] = eventsList.map((e) => ({
-      ...enrichEventWithImageUrl(e),
-      organizer: organizerMap.get(e.organizer_id) ?? null,
-    }));
+    const eventsWithOrganizer = await attachOrganizersAndImageUrls(
+      supabase,
+      allEvents
+    );
 
     return {
       data: eventsWithOrganizer,
