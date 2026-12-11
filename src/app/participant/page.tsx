@@ -5,7 +5,6 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ParticipantAuthCard from "@/components/auth/ParticipantAuthCard";
 import { createClient } from "@/lib/supabase/server";
-import { getVerifiedJwtFromCookies } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
   title: "Participant Portal | Community Skills Hub",
@@ -16,23 +15,20 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function ParticipantAuthPage() {
-  const jwtPayload = await getVerifiedJwtFromCookies();
-  let isAuthenticated = Boolean(jwtPayload);
+  let isAuthenticated = false;
 
-  if (!isAuthenticated) {
-    try {
-      const supabase = await createClient();
-      const {
-        data: { user },
-        error,
-      } = await supabase.auth.getUser();
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error,
+    } = await supabase.auth.getUser();
 
-      if (!error && user) {
-        isAuthenticated = true;
-      }
-    } catch {
-      // Treat missing env vars or transient auth errors as unauthenticated
+    if (!error && user) {
+      isAuthenticated = true;
     }
+  } catch {
+    // Treat missing env vars or transient auth errors as unauthenticated
   }
 
   if (isAuthenticated) {

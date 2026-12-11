@@ -1,5 +1,5 @@
+import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { attachJwtCookieForUser, resolveUserProfile } from "@/lib/auth/session";
 
 /**
@@ -35,7 +35,6 @@ export async function GET(request: NextRequest) {
 
   const destination = getSafeRedirectUrl(next, origin);
 
-  // If Supabase returned an OAuth / Auth error query param
   if (error) {
     const message = errorDescription || error;
     return NextResponse.redirect(
@@ -44,8 +43,35 @@ export async function GET(request: NextRequest) {
   }
 
   if (code) {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabasePublishableKey =
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!supabaseUrl || !supabasePublishableKey) {
+      return NextResponse.redirect(
+        `${origin}/login?error=${encodeURIComponent(
+          "Authentication configuration is unavailable."
+        )}`
+      );
+    }
+
     try {
-      const supabase = await createClient();
+      const response = NextResponse.redirect(destination);
+
+      const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
+        cookies: {
+          getAll() {
+            return request.cookies.getAll();
+          },
+          setAll(cookiesToSet) {
+            cookiesToSet.forEach(({ name, value, options }) =>
+              response.cookies.set(name, value, options)
+            );
+          },
+        },
+      });
+
       const { error: exchangeError } =
         await supabase.auth.exchangeCodeForSession(code);
 
@@ -57,8 +83,6 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      // Successful exchange: mint app JWT cookie and forward user to their validated destination
-      const response = NextResponse.redirect(destination);
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -68,6 +92,7 @@ export async function GET(request: NextRequest) {
           await attachJwtCookieForUser(response, profile, true);
         }
       }
+
       return response;
     } catch {
       return NextResponse.redirect(
@@ -78,6 +103,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // No authorization code provided
   return NextResponse.redirect(`${origin}/login`);
 }

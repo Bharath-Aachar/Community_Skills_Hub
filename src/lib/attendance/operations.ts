@@ -474,3 +474,70 @@ export async function getEventsAttendanceCounts(
     };
   }
 }
+
+/**
+ * Fetches attendance records belonging to the currently authenticated participant.
+ * Protected by server-side auth verification and the "Participants can view own attendance" RLS policy.
+ */
+export async function getMyAttendance(): Promise<
+  AttendanceOperationResult<EventAttendance[]>
+> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return {
+        data: null,
+        error: {
+          message: "You must be signed in to view your attendance.",
+          code: "UNAUTHORIZED",
+        },
+      };
+    }
+
+    const { data, error } = await supabase
+      .from("event_attendance")
+      .select("*")
+      .eq("participant_id", user.id)
+      .order("marked_at", { ascending: false });
+
+    if (error) {
+      if (isMissingSchemaObjectError(error.code, error.message)) {
+        return {
+          data: [],
+          error: {
+            message: "Attendance tracking is not available yet.",
+            code: "MIGRATION_PENDING",
+          },
+        };
+      }
+      return {
+        data: null,
+        error: {
+          message: error.message || "Failed to load your attendance records.",
+          code: error.code,
+        },
+      };
+    }
+
+    return {
+      data: (data || []) as EventAttendance[],
+      error: null,
+    };
+  } catch (err) {
+    return {
+      data: null,
+      error: {
+        message:
+          err instanceof Error
+            ? err.message
+            : "An unexpected error occurred while loading your attendance.",
+        code: "INTERNAL_ERROR",
+      },
+    };
+  }
+}

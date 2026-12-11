@@ -19,6 +19,7 @@ export async function updateEventStatusAction(
     revalidatePath("/admin/dashboard");
     revalidatePath("/admin/oversight");
     revalidatePath("/explore");
+    revalidatePath("/participant/tracked");
     revalidatePath(`/admin/events/${id}/edit`);
   }
 
@@ -38,6 +39,7 @@ export async function deleteEventAction(
     revalidatePath("/admin/dashboard");
     revalidatePath("/admin/oversight");
     revalidatePath("/explore");
+    revalidatePath("/participant/tracked");
     revalidatePath(`/admin/events/${id}/edit`);
   }
 

@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
+  Bookmark,
+  BookmarkCheck,
   Calendar,
   CheckCircle2,
   Clock,
@@ -15,11 +16,9 @@ import {
   Globe,
   Laptop,
   Loader2,
-  LogOut,
   MapPin,
   Megaphone,
   Search,
-  ShieldCheck,
   Sparkles,
   Ticket,
   Users,
@@ -34,16 +33,27 @@ import type {
   RegistrationStatus,
 } from "@/types/registration";
 import {
+  getEventTimingState,
+  TIMING_BADGE_STYLES,
+  type TimingFilter,
+} from "@/lib/events/timing";
+import {
   cancelEventRegistrationAction,
   getMyEventAnnouncementsAction,
   registerForEventAction,
 } from "@/app/explore/actions";
+import {
+  trackEventAction,
+  untrackEventAction,
+} from "@/app/participant/tracked/actions";
 
 interface ExploreEventsClientProps {
   events: EventWithOrganizer[];
   initialRegistrations: Record<string, EventRegistration>;
   initialCounts: Record<string, EventRegistrationCounts>;
   initialAnnouncements?: Record<string, EventAnnouncement[]>;
+  initialTrackedIds?: string[];
+  initialOnlyMyRegistrations?: boolean;
   isAuthenticated: boolean;
   userName?: string | null;
   userEmail?: string | null;
@@ -145,45 +155,88 @@ export default function ExploreEventsClient({
   initialRegistrations,
   initialCounts,
   initialAnnouncements = {},
+  initialTrackedIds = [],
+  initialOnlyMyRegistrations = false,
   isAuthenticated,
   userName,
   userEmail,
-  isOrganizerOrAdmin = false,
   fetchError = null,
 }: ExploreEventsClientProps) {
   const router = useRouter();
 
-  const [localRegistrations, setLocalRegistrations] = useState<
-    Record<string, EventRegistration>
-  >({});
-  const [localCounts, setLocalCounts] = useState<
-    Record<string, EventRegistrationCounts>
-  >({});
-  const [localAnnouncements, setLocalAnnouncements] = useState<
-    Record<string, EventAnnouncement[]>
-  >({});
+  const [localRegistrations, setLocalRegistrations] = useState<{
+    base: Record<string, EventRegistration>;
+    overrides: Record<string, EventRegistration>;
+  }>({ base: initialRegistrations, overrides: {} });
+  const [localCounts, setLocalCounts] = useState<{
+    base: Record<string, EventRegistrationCounts>;
+    overrides: Record<string, EventRegistrationCounts>;
+  }>({ base: initialCounts, overrides: {} });
+  const [localAnnouncements, setLocalAnnouncements] = useState<{
+    base: Record<string, EventAnnouncement[]>;
+    overrides: Record<string, EventAnnouncement[]>;
+  }>({ base: initialAnnouncements, overrides: {} });
+  const [localTracked, setLocalTracked] = useState<{
+    base: string[];
+    overrides: Record<string, boolean>;
+  }>({ base: initialTrackedIds, overrides: {} });
+
+  const trackedSet = useMemo(() => {
+    const set = new Set<string>(initialTrackedIds);
+    if (localTracked.base === initialTrackedIds) {
+      for (const [id, value] of Object.entries(localTracked.overrides)) {
+        if (value) {
+          set.add(id);
+        } else {
+          set.delete(id);
+        }
+      }
+    }
+    return set;
+  }, [initialTrackedIds, localTracked]);
 
   const registrationsByEvent = useMemo(
-    () => ({ ...initialRegistrations, ...localRegistrations }),
+    () =>
+      localRegistrations.base === initialRegistrations
+        ? { ...initialRegistrations, ...localRegistrations.overrides }
+        : initialRegistrations,
     [initialRegistrations, localRegistrations]
   );
 
   const countsByEvent = useMemo(
-    () => ({ ...initialCounts, ...localCounts }),
+    () =>
+      localCounts.base === initialCounts
+        ? { ...initialCounts, ...localCounts.overrides }
+        : initialCounts,
     [initialCounts, localCounts]
   );
 
   const announcementsByEvent = useMemo(
-    () => ({ ...initialAnnouncements, ...localAnnouncements }),
+    () =>
+      localAnnouncements.base === initialAnnouncements
+        ? { ...initialAnnouncements, ...localAnnouncements.overrides }
+        : initialAnnouncements,
     [initialAnnouncements, localAnnouncements]
   );
 
   const [searchQuery, setSearchQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
+  const [timingFilter, setTimingFilter] = useState<TimingFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [onlyMyRegistrations, setOnlyMyRegistrations] = useState(false);
+  const [onlyMyRegistrations, setOnlyMyRegistrations] = useState(
+    initialOnlyMyRegistrations
+  );
+  const [prevInitialOnlyMyRegs, setPrevInitialOnlyMyRegs] = useState(
+    initialOnlyMyRegistrations
+  );
+  if (initialOnlyMyRegistrations !== prevInitialOnlyMyRegs) {
+    setPrevInitialOnlyMyRegs(initialOnlyMyRegistrations);
+    setOnlyMyRegistrations(initialOnlyMyRegistrations);
+  }
+  const [nowMs] = useState<number>(() => Date.now());
 
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
+  const [trackingBusyId, setTrackingBusyId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "warning" | "error";
@@ -219,8 +272,25 @@ export default function ExploreEventsClient({
         return false;
       }
 
-      if (onlyMyRegistrations && !registrationsByEvent[event.id]) {
-        return false;
+      if (timingFilter !== "all") {
+        const timing = getEventTimingState(
+          event.start_at,
+          event.end_at,
+          nowMs
+        );
+        if (timingFilter === "upcoming" && timing === "past") {
+          return false;
+        }
+        if (timingFilter === "past" && timing !== "past") {
+          return false;
+        }
+      }
+
+      if (onlyMyRegistrations) {
+        const regStatus = registrationsByEvent[event.id]?.status;
+        if (regStatus !== "registered" && regStatus !== "waitlisted") {
+          return false;
+        }
       }
 
       if (searchQuery.trim()) {
@@ -229,8 +299,15 @@ export default function ExploreEventsClient({
         const matchesCategory = event.category.toLowerCase().includes(q);
         const matchesDesc = (event.description || "").toLowerCase().includes(q);
         const matchesLocation = (event.location || "").toLowerCase().includes(q);
+        const matchesOrganizer = (event.organizer?.full_name || "")
+          .toLowerCase()
+          .includes(q);
         return (
-          matchesTitle || matchesCategory || matchesDesc || matchesLocation
+          matchesTitle ||
+          matchesCategory ||
+          matchesDesc ||
+          matchesLocation ||
+          matchesOrganizer
         );
       }
 
@@ -240,6 +317,8 @@ export default function ExploreEventsClient({
     events,
     formatFilter,
     categoryFilter,
+    timingFilter,
+    nowMs,
     onlyMyRegistrations,
     registrationsByEvent,
     searchQuery,
@@ -268,7 +347,7 @@ export default function ExploreEventsClient({
     if (busyEventId) return;
 
     if (!isAuthenticated) {
-      router.push("/login");
+      router.push("/participant");
       return;
     }
 
@@ -288,7 +367,7 @@ export default function ExploreEventsClient({
 
       if (result.error) {
         if (result.error.code === "UNAUTHORIZED") {
-          router.push("/login");
+          router.push("/participant");
           return;
         }
         setFeedback({
@@ -302,12 +381,18 @@ export default function ExploreEventsClient({
       if (result.data) {
         const reg = result.data;
         setLocalRegistrations((prev) => ({
-          ...prev,
-          [event.id]: reg,
+          base: initialRegistrations,
+          overrides: {
+            ...(prev.base === initialRegistrations ? prev.overrides : {}),
+            [event.id]: reg,
+          },
         }));
         setLocalAnnouncements((prev) => ({
-          ...prev,
-          [event.id]: [],
+          base: initialAnnouncements,
+          overrides: {
+            ...(prev.base === initialAnnouncements ? prev.overrides : {}),
+            [event.id]: [],
+          },
         }));
 
         const currentCount = countsByEvent[event.id] ?? {
@@ -316,17 +401,20 @@ export default function ExploreEventsClient({
           waitlisted_count: 0,
         };
         setLocalCounts((prev) => ({
-          ...prev,
-          [event.id]: {
-            ...currentCount,
-            registered_count:
-              reg.status === "registered"
-                ? currentCount.registered_count + 1
-                : currentCount.registered_count,
-            waitlisted_count:
-              reg.status === "waitlisted"
-                ? currentCount.waitlisted_count + 1
-                : currentCount.waitlisted_count,
+          base: initialCounts,
+          overrides: {
+            ...(prev.base === initialCounts ? prev.overrides : {}),
+            [event.id]: {
+              ...currentCount,
+              registered_count:
+                reg.status === "registered"
+                  ? currentCount.registered_count + 1
+                  : currentCount.registered_count,
+              waitlisted_count:
+                reg.status === "waitlisted"
+                  ? currentCount.waitlisted_count + 1
+                  : currentCount.waitlisted_count,
+            },
           },
         }));
 
@@ -345,8 +433,11 @@ export default function ExploreEventsClient({
           const annResult = await getMyEventAnnouncementsAction(event.id);
           if (annResult.data) {
             setLocalAnnouncements((prev) => ({
-              ...prev,
-              [event.id]: annResult.data || [],
+              base: initialAnnouncements,
+              overrides: {
+                ...(prev.base === initialAnnouncements ? prev.overrides : {}),
+                [event.id]: annResult.data || [],
+              },
             }));
           }
         }
@@ -367,11 +458,92 @@ export default function ExploreEventsClient({
     }
   };
 
+  const handleToggleTrack = async (event: EventWithOrganizer) => {
+    if (trackingBusyId) return;
+
+    if (!isAuthenticated) {
+      router.push("/participant");
+      return;
+    }
+
+    const currentlyTracked = trackedSet.has(event.id);
+    setTrackingBusyId(event.id);
+    setFeedback(null);
+
+    try {
+      if (currentlyTracked) {
+        const result = await untrackEventAction(event.id);
+        if (result.error) {
+          if (result.error.code === "UNAUTHORIZED") {
+            router.push("/participant");
+            return;
+          }
+          setFeedback({
+            type: "error",
+            title: "Could Not Untrack Event",
+            message: result.error.message,
+          });
+          return;
+        }
+        setLocalTracked((prev) => ({
+          base: initialTrackedIds,
+          overrides: {
+            ...(prev.base === initialTrackedIds ? prev.overrides : {}),
+            [event.id]: false,
+          },
+        }));
+        setFeedback({
+          type: "success",
+          title: "Removed from Tracker",
+          message: `"${event.title}" is no longer in your Event Tracker.`,
+        });
+      } else {
+        const result = await trackEventAction(event.id);
+        if (result.error) {
+          if (result.error.code === "UNAUTHORIZED") {
+            router.push("/participant");
+            return;
+          }
+          setFeedback({
+            type: "error",
+            title: "Could Not Track Event",
+            message: result.error.message,
+          });
+          return;
+        }
+        setLocalTracked((prev) => ({
+          base: initialTrackedIds,
+          overrides: {
+            ...(prev.base === initialTrackedIds ? prev.overrides : {}),
+            [event.id]: true,
+          },
+        }));
+        setFeedback({
+          type: "success",
+          title: "Event Tracked",
+          message: `You're now tracking "${event.title}". View deadlines, updates, and AI insights on Tracked Events.`,
+        });
+      }
+      router.refresh();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        title: "Tracker Update Failed",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Unable to update event tracking right now.",
+      });
+    } finally {
+      setTrackingBusyId(null);
+    }
+  };
+
   const handleCancelRegistration = async (event: EventWithOrganizer) => {
     if (busyEventId) return;
 
     if (!isAuthenticated) {
-      router.push("/login");
+      router.push("/participant");
       return;
     }
 
@@ -384,7 +556,7 @@ export default function ExploreEventsClient({
 
       if (result.error) {
         if (result.error.code === "UNAUTHORIZED") {
-          router.push("/login");
+          router.push("/participant");
           return;
         }
         setFeedback({
@@ -398,12 +570,18 @@ export default function ExploreEventsClient({
       if (result.data) {
         const reg = result.data;
         setLocalRegistrations((prev) => ({
-          ...prev,
-          [event.id]: reg,
+          base: initialRegistrations,
+          overrides: {
+            ...(prev.base === initialRegistrations ? prev.overrides : {}),
+            [event.id]: reg,
+          },
         }));
         setLocalAnnouncements((prev) => ({
-          ...prev,
-          [event.id]: [],
+          base: initialAnnouncements,
+          overrides: {
+            ...(prev.base === initialAnnouncements ? prev.overrides : {}),
+            [event.id]: [],
+          },
         }));
 
         const currentCount = countsByEvent[event.id] ?? {
@@ -411,18 +589,24 @@ export default function ExploreEventsClient({
           registered_count: 0,
           waitlisted_count: 0,
         };
+        const hasWaitlistToPromote =
+          previousStatus === "registered" && currentCount.waitlisted_count > 0;
+
         setLocalCounts((prev) => ({
-          ...prev,
-          [event.id]: {
-            ...currentCount,
-            registered_count:
-              previousStatus === "registered"
-                ? Math.max(0, currentCount.registered_count - 1)
-                : currentCount.registered_count,
-            waitlisted_count:
-              previousStatus === "waitlisted"
-                ? Math.max(0, currentCount.waitlisted_count - 1)
-                : currentCount.waitlisted_count,
+          base: initialCounts,
+          overrides: {
+            ...(prev.base === initialCounts ? prev.overrides : {}),
+            [event.id]: {
+              ...currentCount,
+              registered_count:
+                previousStatus === "registered" && !hasWaitlistToPromote
+                  ? Math.max(0, currentCount.registered_count - 1)
+                  : currentCount.registered_count,
+              waitlisted_count:
+                previousStatus === "waitlisted" || hasWaitlistToPromote
+                  ? Math.max(0, currentCount.waitlisted_count - 1)
+                  : currentCount.waitlisted_count,
+            },
           },
         }));
 
@@ -598,48 +782,6 @@ export default function ExploreEventsClient({
                 Reserve your spot in one click or track your waitlist status.
               </p>
             </div>
-
-            {/* Session Quick Actions */}
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              {isAuthenticated ? (
-                <>
-                  {isOrganizerOrAdmin && (
-                    <Link
-                      href="/admin/dashboard"
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold text-[#302063] bg-white hover:bg-purple-50 transition-all shadow-sm"
-                    >
-                      <ShieldCheck className="w-4 h-4 text-[#7543DF]" />
-                      <span>Organizer Studio</span>
-                    </Link>
-                  )}
-
-                  <form action="/auth/signout" method="POST">
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 transition-all"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Sign Out</span>
-                    </button>
-                  </form>
-                </>
-              ) : (
-                <>
-                  <Link
-                    href="/login"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold text-[#302063] bg-white hover:bg-purple-50 transition-all shadow-sm"
-                  >
-                    <span>Sign In to Register</span>
-                  </Link>
-                  <Link
-                    href="/signup"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 transition-all"
-                  >
-                    <span>Create Account</span>
-                  </Link>
-                </>
-              )}
-            </div>
           </div>
         </section>
 
@@ -754,7 +896,7 @@ export default function ExploreEventsClient({
                 </div>
               </div>
 
-              {/* Format & Category Pills */}
+              {/* Format, Timing & Category Pills */}
               <div className="flex flex-wrap items-center gap-2">
                 {(["all", "online", "offline", "hybrid"] as const).map(
                   (fmt) => (
@@ -772,6 +914,29 @@ export default function ExploreEventsClient({
                     </button>
                   )
                 )}
+
+                <span className="h-4 w-px bg-purple-200 mx-1 hidden sm:inline-block" />
+
+                {(
+                  [
+                    { id: "all", label: "Any Time" },
+                    { id: "upcoming", label: "Upcoming" },
+                    { id: "past", label: "Past" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTimingFilter(tab.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                      timingFilter === tab.id
+                        ? "bg-[#7543DF] text-white shadow-xs"
+                        : "bg-white text-[#64607D] border border-purple-100 hover:border-purple-300"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
 
                 {categories.length > 0 && (
                   <span className="h-4 w-px bg-purple-200 mx-1 hidden sm:inline-block" />
@@ -814,6 +979,12 @@ export default function ExploreEventsClient({
                 {filteredEvents.map((event) => {
                   const reg = registrationsByEvent[event.id];
                   const schedule = formatSchedule(event.start_at, event.end_at);
+                  const timing = getEventTimingState(
+                    event.start_at,
+                    event.end_at,
+                    nowMs
+                  );
+                  const timingMeta = TIMING_BADGE_STYLES[timing];
 
                   return (
                     <article
@@ -856,6 +1027,20 @@ export default function ExploreEventsClient({
                               {renderRegistrationBadge(reg.status)}
                             </div>
                           )}
+
+                          <div className="absolute bottom-2.5 left-2.5 z-10">
+                            <span
+                              suppressHydrationWarning
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold backdrop-blur-xs ${timingMeta.className}`}
+                            >
+                              {timingMeta.dotClassName && (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${timingMeta.dotClassName}`}
+                                />
+                              )}
+                              <span>{timingMeta.label}</span>
+                            </span>
+                          </div>
                         </div>
 
                         {/* Title & Host */}
@@ -941,14 +1126,39 @@ export default function ExploreEventsClient({
                       <div className="pt-3 space-y-2.5 border-t border-purple-50">
                         {renderRegistrationAction(event, true)}
 
-                        <button
-                          type="button"
-                          onClick={() => setSelectedEventId(event.id)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold text-[#64607D] hover:text-[#7543DF] transition-colors"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>View Event Details</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTrack(event)}
+                            disabled={trackingBusyId === event.id}
+                            aria-pressed={trackedSet.has(event.id)}
+                            className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border transition-all disabled:opacity-60 ${
+                              trackedSet.has(event.id)
+                                ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                                : "bg-white text-[#64607D] border-purple-100 hover:text-blue-700 hover:border-blue-200 hover:bg-blue-50/40"
+                            }`}
+                          >
+                            {trackingBusyId === event.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : trackedSet.has(event.id) ? (
+                              <BookmarkCheck className="w-3.5 h-3.5 text-blue-600" />
+                            ) : (
+                              <Bookmark className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {trackedSet.has(event.id) ? "Tracking" : "Track"}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEventId(event.id)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold text-[#64607D] border border-purple-100 hover:text-[#7543DF] hover:bg-[#F4F0FF]/50 transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Details</span>
+                          </button>
+                        </div>
                       </div>
                     </article>
                   );
@@ -978,6 +1188,7 @@ export default function ExploreEventsClient({
                         onClick={() => {
                           setSearchQuery("");
                           setFormatFilter("all");
+                          setTimingFilter("all");
                           setCategoryFilter("all");
                           setOnlyMyRegistrations(false);
                         }}
@@ -1199,14 +1410,41 @@ export default function ExploreEventsClient({
               )}
             </div>
 
-            <div className="p-4 sm:p-5 bg-[#FAF8FE] border-t border-purple-100 flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setSelectedEventId(null)}
-                className="px-4 py-2 rounded-full text-xs font-semibold text-[#64607D] bg-white border border-purple-100 hover:bg-[#F4F0FF] hover:text-[#242136] transition-colors"
-              >
-                Close
-              </button>
+            <div className="p-4 sm:p-5 bg-[#FAF8FE] border-t border-purple-100 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEventId(null)}
+                  className="px-4 py-2 rounded-full text-xs font-semibold text-[#64607D] bg-white border border-purple-100 hover:bg-[#F4F0FF] hover:text-[#242136] transition-colors"
+                >
+                  Close
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleToggleTrack(selectedEvent)}
+                  disabled={trackingBusyId === selectedEvent.id}
+                  aria-pressed={trackedSet.has(selectedEvent.id)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition-all disabled:opacity-60 ${
+                    trackedSet.has(selectedEvent.id)
+                      ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                      : "bg-white text-[#64607D] border-purple-100 hover:text-blue-700 hover:border-blue-200"
+                  }`}
+                >
+                  {trackingBusyId === selectedEvent.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : trackedSet.has(selectedEvent.id) ? (
+                    <BookmarkCheck className="w-3.5 h-3.5 text-blue-600" />
+                  ) : (
+                    <Bookmark className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {trackedSet.has(selectedEvent.id)
+                      ? "Tracking Event"
+                      : "Track Event"}
+                  </span>
+                </button>
+              </div>
 
               <div>{renderRegistrationAction(selectedEvent, false)}</div>
             </div>

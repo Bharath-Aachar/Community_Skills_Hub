@@ -1,22 +1,49 @@
 import { NextResponse } from "next/server";
-import { getVerifiedJwtFromCookies } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { clearAuthJwtCookie } from "@/lib/auth/jwt";
+import { resolveUserProfile } from "@/lib/auth/session";
 
 export async function GET() {
-  const payload = await getVerifiedJwtFromCookies();
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
 
-  if (!payload) {
+    if (authError || !user) {
+      const response = NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401 }
+      );
+      clearAuthJwtCookie(response);
+      return response;
+    }
+
+    const { profile, error: profileError } = await resolveUserProfile(
+      supabase,
+      user
+    );
+
+    if (profileError || !profile) {
+      return NextResponse.json(
+        { error: "Unable to resolve profile." },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        user: {
+          id: profile.id,
+          email: profile.email,
+          full_name: profile.full_name,
+          roles: profile.roles,
+        },
+      },
+      { status: 200 }
+    );
+  } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
-  return NextResponse.json(
-    {
-      user: {
-        id: payload.sub,
-        email: payload.email,
-        full_name: payload.full_name,
-        roles: payload.roles,
-      },
-    },
-    { status: 200 }
-  );
 }

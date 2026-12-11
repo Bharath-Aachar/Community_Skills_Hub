@@ -26,6 +26,9 @@ export async function registerForEventAction(
 
   if (result.data) {
     revalidatePath("/explore");
+    revalidatePath("/participant/dashboard");
+    revalidatePath("/participant/my-registrations");
+    revalidatePath("/participant/tracked");
     revalidatePath("/admin/dashboard");
   }
 
@@ -43,6 +46,9 @@ export async function cancelEventRegistrationAction(
 
   if (result.data) {
     revalidatePath("/explore");
+    revalidatePath("/participant/dashboard");
+    revalidatePath("/participant/my-registrations");
+    revalidatePath("/participant/tracked");
     revalidatePath("/admin/dashboard");
   }
 
