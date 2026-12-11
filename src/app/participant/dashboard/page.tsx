@@ -11,6 +11,7 @@ import {
 import { getMyEventAnnouncements } from "@/lib/announcements";
 import { getMyAttendance } from "@/lib/attendance";
 import { getEventTimingState } from "@/lib/events/timing";
+import { getServerCharacterVariant } from "@/lib/characters.server";
 import type { EventAnnouncement } from "@/types/announcement";
 import type {
   EventRegistrationCounts,
@@ -178,22 +179,28 @@ export default async function ParticipantDashboardPage() {
     user.email?.split("@")[0] ||
     "Participant";
   const userEmail = user.email ?? null;
+  const initialCharacterVariant = await getServerCharacterVariant(
+    user.user_metadata?.character_variant
+  );
 
   const dashboardData = await loadParticipantDashboardData();
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8FE]">
       <Navbar
+        initialCharacterVariant={initialCharacterVariant}
         initialSession={{
           isAuthenticated: true,
           userName,
           userEmail,
           roles,
+          characterVariant: initialCharacterVariant,
         }}
       />
       <ParticipantDashboardClient
         userName={userName}
         userEmail={userEmail}
+        initialCharacterVariant={initialCharacterVariant}
         registrations={dashboardData.registrations}
         announcementsByEvent={dashboardData.announcementsByEvent}
         countsByEvent={dashboardData.countsByEvent}

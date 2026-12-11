@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import Logo from "@/components/Logo";
 import Footer from "@/components/Footer";
+import BottomDock from "@/components/BottomDock";
 import EventDetailsModal from "@/components/dashboard/EventDetailsModal";
 import LifecycleConfirmModal, {
   LifecycleConfirmAction,
@@ -1658,6 +1659,15 @@ export default function AdminOversightClient({
         isSubmitting={isUpdatingRole}
         onConfirm={handleConfirmRoleUpdate}
         onCancel={() => setPendingRoleChange(null)}
+      />
+
+      <BottomDock
+        isAuthenticated
+        isOrganizerOrAdmin
+        isAdmin
+        unreadCount={0}
+        notifOpen={false}
+        onToggleNotifications={() => {}}
       />
     </div>
   );

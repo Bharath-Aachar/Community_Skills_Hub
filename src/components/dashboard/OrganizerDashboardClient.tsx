@@ -25,6 +25,7 @@ import LifecycleConfirmModal, {
 } from "./LifecycleConfirmModal";
 import DashboardErrorState from "./DashboardErrorState";
 import Footer from "@/components/Footer";
+import BottomDock from "@/components/BottomDock";
 
 export type EventFilterStatus =
   | "all"
@@ -417,6 +418,15 @@ export default function OrganizerDashboardClient({
 
       {/* Footer */}
       <Footer />
+
+      <BottomDock
+        isAuthenticated
+        isOrganizerOrAdmin
+        isAdmin={roles.includes("admin")}
+        unreadCount={0}
+        notifOpen={false}
+        onToggleNotifications={() => {}}
+      />
     </div>
   );
 }

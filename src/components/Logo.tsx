@@ -16,12 +16,12 @@ export default function Logo({
   return (
     <Link
       href="/"
-      className={`inline-flex items-center gap-2.5 font-bold tracking-tight transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7543DF] rounded-md ${className}`}
+      className={`inline-flex items-center gap-2.5 font-bold tracking-tight transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173C91] rounded-xl ${className}`}
       aria-label="Community Skills Hub Home"
     >
-      <div className="relative flex items-center justify-center w-9 h-9 rounded-xl bg-gradient-to-tr from-[#302063] via-[#5C33BF] to-[#7543DF] shadow-md shadow-[#7543DF]/20 text-white">
+      <div className="relative flex items-center justify-center w-9 h-9 rounded-2xl bg-gradient-to-tr from-[#101B3C] via-[#173C91] to-[#2563EB] shadow-md shadow-[#173C91]/20 text-[#FFFCF7]">
         <svg
-          className="w-5 h-5 text-white"
+          className="w-5 h-5 text-[#FFFCF7]"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -38,10 +38,10 @@ export default function Logo({
       {showText && (
         <span
           className={`text-lg sm:text-xl font-bold tracking-tight ${
-            isDarkVariant ? "text-[#242136]" : "text-white"
+            isDarkVariant ? "text-[#101B3C]" : "text-[#FFFCF7]"
           }`}
         >
-          Community <span className="text-[#7543DF]">Skills</span> Hub
+          Community <span className="text-[#173C91]">Skills</span> Hub
         </span>
       )}
     </Link>

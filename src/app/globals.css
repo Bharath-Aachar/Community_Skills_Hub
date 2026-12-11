@@ -1,26 +1,42 @@
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
 @theme {
-  --color-primary-purple: #7543df;
-  --color-deep-purple: #302063;
-  --color-light-purple: #f4f0ff;
-  --color-dark-text: #242136;
-  --color-muted-text: #64607d;
-  --color-hover-purple: #6332c9;
+  --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-cream: #fff1df;
+  --color-cobalt: #173c91;
+  --color-electric-blue: #2563eb;
+  --color-olive-green: #737b45;
+  --color-soft-white: #fffcf7;
+  --color-dark-navy: #101b3c;
+  --color-primary-purple: #173c91;
+  --color-deep-purple: #101b3c;
+  --color-light-purple: #fff1df;
+  --color-dark-text: #101b3c;
+  --color-muted-text: #4c5673;
+  --color-hover-purple: #2563eb;
 }
 
 :root {
+  --cream: #fff1df;
+  --cobalt-blue: #173c91;
+  --electric-blue: #2563eb;
+  --olive-green: #737b45;
+  --soft-white: #fffcf7;
+  --dark-navy: #101b3c;
   --primary-purple: #7543df;
   --deep-purple: #302063;
   --light-purple: #f4f0ff;
-  --dark-text: #242136;
-  --white: #ffffff;
+  --dark-text: #101b3c;
+  --white: #fffcf7;
 }
 
 body {
-  color: var(--dark-text);
-  background-color: #ffffff;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--dark-navy);
+  background-color: var(--cream);
+  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
   overflow-x: hidden;
 }
 
@@ -104,6 +120,40 @@ body {
   animation: spinSlow 24s linear infinite;
 }
 
+@keyframes floatSoft {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes floatSoftTilt {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -12px, 0) rotate(2.5deg);
+  }
+}
+
+.animate-float-soft {
+  animation: floatSoft 5.2s ease-in-out infinite;
+}
+
+.animate-float-tilt-1 {
+  animation: floatSoftTilt 4.8s ease-in-out 0.2s infinite;
+}
+
+.animate-float-tilt-2 {
+  animation: floatSoft 5.6s ease-in-out 0.9s infinite;
+}
+
+.animate-float-tilt-3 {
+  animation: floatSoftTilt 6.2s ease-in-out 1.4s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -119,6 +169,10 @@ body {
   .animate-pulse-glow,
   .animate-float,
   .animate-float-delayed,
+  .animate-float-soft,
+  .animate-float-tilt-1,
+  .animate-float-tilt-2,
+  .animate-float-tilt-3,
   .animate-spin-slow {
     animation: none !important;
     opacity: 1 !important;

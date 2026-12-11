@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -31,10 +32,18 @@ import type {
   RegistrationStatus,
 } from "@/types/registration";
 import { getEventTimingState, TIMING_BADGE_STYLES } from "@/lib/events/timing";
+import {
+  CHARACTER_LIST,
+  CHARACTER_STORAGE_KEY,
+  DEFAULT_CHARACTER_VARIANT,
+  resolveCharacterOption,
+  type CharacterVariant,
+} from "@/lib/characters";
 
 interface ParticipantDashboardClientProps {
   userName: string;
   userEmail: string | null;
+  initialCharacterVariant?: CharacterVariant;
   registrations: EventRegistrationWithEvent[];
   announcementsByEvent: Record<string, EventAnnouncement[]>;
   countsByEvent: Record<string, EventRegistrationCounts>;
@@ -126,6 +135,7 @@ function renderRegistrationStatusBadge(status: RegistrationStatus) {
 export default function ParticipantDashboardClient({
   userName,
   userEmail,
+  initialCharacterVariant = DEFAULT_CHARACTER_VARIANT,
   registrations,
   announcementsByEvent,
   countsByEvent,
@@ -133,7 +143,28 @@ export default function ParticipantDashboardClient({
   nowMs,
   fetchError = null,
 }: ParticipantDashboardClientProps) {
+  const router = useRouter();
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [characterVariant, setCharacterVariant] = useState<CharacterVariant>(
+    initialCharacterVariant
+  );
+  const activeCharacter = resolveCharacterOption(characterVariant);
+
+  const handleCharacterSwitch = async (variant: CharacterVariant) => {
+    if (variant === characterVariant) return;
+    setCharacterVariant(variant);
+    try {
+      window.localStorage.setItem(CHARACTER_STORAGE_KEY, variant);
+    } catch {
+      // Ignore storage failure
+    }
+    await fetch("/api/participant/character", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variant }),
+    }).catch(() => null);
+    router.refresh();
+  };
 
   const firstName = userName ? userName.split(" ")[0] : "Participant";
 
@@ -264,27 +295,62 @@ export default function ParticipantDashboardClient({
         {/* 1. Welcome Hero Section */}
         <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#302063] via-[#3C2278] to-[#5C33BF] text-white p-6 sm:p-10 shadow-xl shadow-purple-950/15 border border-purple-800/40">
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-3 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-semibold bg-white/10 border border-white/15 text-purple-200">
-                <Sparkles className="w-3.5 h-3.5 text-purple-300" />
-                <span>
-                  Participant Dashboard
-                  {userEmail ? ` • ${userEmail}` : ""}
-                </span>
+            <div className="flex items-start sm:items-center gap-4 sm:gap-5 max-w-2xl">
+              <div className="shrink-0 flex flex-col items-center gap-2">
+                <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden border-2 border-white/30 bg-[#FFF1DF] shadow-lg">
+                  <Image
+                    src={activeCharacter.imageSrc}
+                    alt={activeCharacter.alt}
+                    fill
+                    sizes="80px"
+                    className="object-cover"
+                  />
+                </div>
+                <div
+                  role="group"
+                  aria-label="Switch dashboard character"
+                  className="inline-flex rounded-full bg-white/15 p-0.5 border border-white/20"
+                >
+                  {CHARACTER_LIST.map((opt) => (
+                    <button
+                      key={opt.variant}
+                      type="button"
+                      onClick={() => void handleCharacterSwitch(opt.variant)}
+                      aria-pressed={characterVariant === opt.variant}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
+                        characterVariant === opt.variant
+                          ? "bg-white text-[#173C91]"
+                          : "text-white/80 hover:text-white"
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
-                Welcome back,{" "}
-                <span className="bg-gradient-to-r from-purple-200 via-pink-200 to-white bg-clip-text text-transparent">
-                  {firstName}
-                </span>
-              </h1>
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-xs font-semibold bg-white/10 border border-white/15 text-purple-200">
+                  <Sparkles className="w-3.5 h-3.5 text-purple-300" />
+                  <span>
+                    Participant Dashboard
+                    {userEmail ? ` • ${userEmail}` : ""}
+                  </span>
+                </div>
 
-              <p className="text-sm sm:text-base text-purple-100/90 leading-relaxed">
-                Keep track of your upcoming workshops, waitlist status,
-                attendance progress, and latest organizer announcements in one
-                place.
-              </p>
+                <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+                  Welcome back,{" "}
+                  <span className="bg-gradient-to-r from-purple-200 via-pink-200 to-white bg-clip-text text-transparent">
+                    {firstName}
+                  </span>
+                </h1>
+
+                <p className="text-sm sm:text-base text-purple-100/90 leading-relaxed">
+                  Keep track of your upcoming workshops, waitlist status,
+                  attendance progress, and latest organizer announcements in one
+                  place.
+                </p>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
