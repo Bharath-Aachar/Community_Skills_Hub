@@ -4,6 +4,7 @@ export default function AboutSection() {
   const features = [
     {
       icon: Compass,
+      accent: "bg-[#2563EB]/12 text-[#173C91] group-hover:bg-[#173C91] group-hover:text-[#FFFCF7]",
       title: "Discover Opportunities",
       description: "Find workshops, hackathons, and events in one place.",
       detail:
@@ -11,75 +12,66 @@ export default function AboutSection() {
     },
     {
       icon: CalendarCheck,
+      accent: "bg-[#737B45]/12 text-[#737B45] group-hover:bg-[#737B45] group-hover:text-[#FFFCF7]",
       title: "Stay Organized",
       description: "Save events, manage registrations, and track deadlines.",
       detail:
-        "Keep all your workshop confirmations, schedules, and milestone reminders neatly organized in a single unified personal hub.",
+        "Keep confirmations, AI schedule summaries, change alerts, and milestone reminders organized in a single personal hub.",
     },
     {
       icon: HeartHandshake,
+      accent: "bg-[#173C91]/10 text-[#173C91] group-hover:bg-[#2563EB] group-hover:text-[#FFFCF7]",
       title: "Grow Together",
       description: "Share opportunities and connect with your community.",
       detail:
-        "Share discovered opportunities with peers, build connections with fellow participants, and collaborate with passionate organizers.",
+        "Import and share public events with peers, build connections with fellow participants, and collaborate with organizers.",
     },
   ];
 
   return (
     <section
       id="about"
-      className="py-20 sm:py-28 bg-[#FAF8FE] border-t border-purple-100/60 scroll-mt-18"
+      className="py-20 sm:py-24 bg-[#FFFCF7] border-t border-[#173C91]/10 scroll-mt-18"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-semibold tracking-wider uppercase text-[#7543DF] bg-[#F4F0FF] border border-purple-100 mb-4">
+        <div className="text-center max-w-3xl mx-auto mb-14 sm:mb-16">
+          <span className="inline-flex items-center px-3.5 py-1 rounded-full text-xs font-semibold tracking-wider uppercase text-[#737B45] bg-[#FFF1DF] border border-[#737B45]/20 mb-4">
             About The Platform
           </span>
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-extrabold text-[#242136] tracking-tight">
+          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold text-[#101B3C] tracking-tight">
             One Community.{" "}
-            <span className="text-[#7543DF]">Endless Opportunities.</span>
+            <span className="text-[#173C91]">Endless Opportunities.</span>
           </h2>
-          <p className="mt-4 text-base sm:text-lg text-[#64607D] leading-relaxed">
-            Community Skills Hub is designed to bridge the gap between passionate
-            learners and inspiring organizers. Everything you need to discover,
-            participate, and elevate your skills in one central home.
+          <p className="mt-4 text-base sm:text-lg text-[#101B3C]/70 leading-relaxed">
+            Community Skills Hub bridges passionate learners and inspiring
+            organizers in a calm, distraction-free experience.
           </p>
         </div>
 
-        {/* Feature Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {features.map((item, index) => {
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
+          {features.map((item) => {
             const Icon = item.icon;
             return (
               <div
-                key={index}
-                className="group bg-white rounded-2xl p-8 border border-purple-100/80 shadow-sm hover:shadow-xl hover:shadow-purple-950/5 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between"
+                key={item.title}
+                className="group bg-[#FFF1DF]/55 rounded-[2rem] p-8 border border-[#173C91]/10 shadow-xs hover:shadow-[0_20px_50px_-18px_rgba(16,27,60,0.16)] hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between"
               >
                 <div>
-                  {/* Icon */}
-                  <div className="w-12 h-12 rounded-xl bg-[#F4F0FF] text-[#7543DF] flex items-center justify-center group-hover:bg-[#7543DF] group-hover:text-white transition-all duration-300 mb-6 shadow-xs">
+                  <div
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all duration-300 mb-6 ${item.accent}`}
+                  >
                     <Icon className="w-6 h-6" />
                   </div>
 
-                  {/* Title & Description */}
-                  <h3 className="text-xl font-bold text-[#242136] group-hover:text-[#7543DF] transition-colors duration-200">
+                  <h3 className="text-xl font-bold text-[#101B3C] group-hover:text-[#173C91] transition-colors duration-200">
                     {item.title}
                   </h3>
-                  <p className="mt-2 text-sm sm:text-base font-medium text-[#7543DF]">
+                  <p className="mt-2 text-sm sm:text-base font-semibold text-[#737B45]">
                     {item.description}
                   </p>
-                  <p className="mt-3 text-sm text-[#64607D] leading-relaxed">
+                  <p className="mt-3 text-sm text-[#101B3C]/70 leading-relaxed">
                     {item.detail}
                   </p>
-                </div>
-
-                {/* Subtle Bottom Accent Indicator */}
-                <div className="mt-6 pt-4 border-t border-purple-50 flex items-center text-xs font-semibold text-[#7543DF] opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                  <span>Learn more</span>
-                  <span className="ml-1 transition-transform group-hover:translate-x-1 duration-200">
-                    →
-                  </span>
                 </div>
               </div>
             );
