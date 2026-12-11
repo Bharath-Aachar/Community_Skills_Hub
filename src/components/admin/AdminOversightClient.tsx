@@ -41,12 +41,19 @@ import type {
   AdminUserRecord,
   CommunityRole,
 } from "@/types/admin";
+import type {
+  AdminEventSubmissionRecord,
+  SubmissionStatus,
+} from "@/types/event-import";
 import {
   buildRolesForTier,
   getPrimaryRoleTier,
 } from "@/lib/admin/validation";
 import { isValidEventStatusTransition } from "@/lib/events/validation";
-import { updateUserRolesAction } from "@/app/admin/oversight/actions";
+import {
+  moderateEventSubmissionAction,
+  updateUserRolesAction,
+} from "@/app/admin/oversight/actions";
 import {
   deleteEventAction,
   updateEventStatusAction,
@@ -59,14 +66,16 @@ interface AdminOversightClientProps {
   overview: AdminPlatformOverview;
   initialUsers: AdminUserRecord[];
   initialEvents: AdminEventRecord[];
+  initialSubmissions?: AdminEventSubmissionRecord[];
   registrationCounts: Record<string, EventRegistrationCounts>;
   migrationPending?: boolean;
   fetchError?: string | null;
 }
 
-type OversightTab = "users" | "events";
+type OversightTab = "users" | "events" | "submissions";
 type RoleFilter = "all" | CommunityRole;
 type EventStatusFilter = "all" | EventStatus;
+type SubmissionFilter = "all" | SubmissionStatus;
 
 function formatShortDate(iso: string): string {
   try {
@@ -154,6 +163,7 @@ export default function AdminOversightClient({
   overview,
   initialUsers,
   initialEvents,
+  initialSubmissions = [],
   registrationCounts,
   migrationPending = false,
   fetchError = null,
@@ -171,6 +181,15 @@ export default function AdminOversightClient({
   const [deletedEventIds, setDeletedEventIds] = useState<
     Record<string, boolean>
   >({});
+  const [submissionFilter, setSubmissionFilter] =
+    useState<SubmissionFilter>("pending");
+  const [submissionOverrides, setSubmissionOverrides] = useState<
+    Record<string, Partial<AdminEventSubmissionRecord>>
+  >({});
+  const [moderationNotesById, setModerationNotesById] = useState<
+    Record<string, string>
+  >({});
+  const [busySubmissionId, setBusySubmissionId] = useState<string | null>(null);
 
   const users = useMemo(
     () =>
@@ -194,6 +213,92 @@ export default function AdminOversightClient({
         .map((e) => eventOverrides[e.id] ?? e),
     [initialEvents, eventOverrides, deletedEventIds]
   );
+
+  const submissions = useMemo(
+    () =>
+      initialSubmissions.map((s) =>
+        submissionOverrides[s.id]
+          ? { ...s, ...submissionOverrides[s.id] }
+          : s
+      ),
+    [initialSubmissions, submissionOverrides]
+  );
+
+  const pendingSubmissionCount = useMemo(
+    () => submissions.filter((s) => s.status === "pending").length,
+    [submissions]
+  );
+
+  const filteredSubmissions = useMemo(
+    () =>
+      submissions.filter((s) =>
+        submissionFilter === "all" ? true : s.status === submissionFilter
+      ),
+    [submissions, submissionFilter]
+  );
+
+  const handleModerateSubmission = async (
+    sub: AdminEventSubmissionRecord,
+    decision: "approved" | "rejected"
+  ) => {
+    if (busySubmissionId) return;
+    setBusySubmissionId(sub.id);
+    setFeedback(null);
+
+    try {
+      const notes = moderationNotesById[sub.id]?.trim() || undefined;
+      const result = await moderateEventSubmissionAction({
+        submissionId: sub.id,
+        decision,
+        moderationNotes: notes,
+        publish: true,
+      });
+
+      if (result.error) {
+        setFeedback({
+          type: "error",
+          title: "Submission Moderation Failed",
+          message: result.error.message,
+        });
+        return;
+      }
+
+      if (result.data) {
+        setSubmissionOverrides((prev) => ({
+          ...prev,
+          [sub.id]: {
+            status: result.data!.status,
+            moderation_notes: result.data!.moderation_notes,
+            reviewed_at: result.data!.reviewed_at,
+            approved_event_id: result.data!.approved_event_id,
+          },
+        }));
+        setFeedback({
+          type: "success",
+          title:
+            decision === "approved"
+              ? "Submission Approved & Published"
+              : "Submission Rejected",
+          message:
+            decision === "approved"
+              ? `"${sub.title}" has been approved and published to Explore Events.`
+              : `"${sub.title}" was marked as rejected.`,
+        });
+        router.refresh();
+      }
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        title: "Submission Moderation Failed",
+        message:
+          err instanceof Error
+            ? err.message
+            : "An unexpected error occurred during submission moderation.",
+      });
+    } finally {
+      setBusySubmissionId(null);
+    }
+  };
 
   // User Management filters & role change state
   const [userSearch, setUserSearch] = useState("");
@@ -775,6 +880,21 @@ export default function AdminOversightClient({
               <CalendarDays className="w-3.5 h-3.5" />
               <span>Platform Events ({events.length})</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("submissions")}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition-all ${
+                activeTab === "submissions"
+                  ? "bg-[#302063] text-white shadow-sm"
+                  : "bg-white text-[#64607D] border border-purple-100 hover:border-purple-300 hover:text-[#242136]"
+              }`}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                External Submissions ({pendingSubmissionCount} pending)
+              </span>
+            </button>
           </div>
 
           {/* TAB 1: User Management */}
@@ -1323,6 +1443,175 @@ export default function AdminOversightClient({
                     {events.length === 0
                       ? "Platform events created by organizers will appear here."
                       : "Try clearing your search, status filter, or organizer selection."}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: External Participant Submissions Moderation */}
+          {activeTab === "submissions" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: "pending", label: `Pending (${pendingSubmissionCount})` },
+                    { id: "approved", label: "Approved" },
+                    { id: "rejected", label: "Rejected" },
+                    { id: "all", label: `All (${submissions.length})` },
+                  ] as Array<{ id: SubmissionFilter; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSubmissionFilter(item.id)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${
+                      submissionFilter === item.id
+                        ? "bg-[#7543DF] text-white shadow-xs"
+                        : "bg-white text-[#64607D] border border-purple-100 hover:text-[#242136]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {filteredSubmissions.length > 0 ? (
+                <div className="space-y-4">
+                  {filteredSubmissions.map((sub) => {
+                    const isBusy = busySubmissionId === sub.id;
+                    return (
+                      <article
+                        key={sub.id}
+                        className="bg-white rounded-3xl border border-purple-100/90 p-5 sm:p-6 shadow-xs space-y-4"
+                      >
+                        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase ${
+                                  sub.status === "approved"
+                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                    : sub.status === "rejected"
+                                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                                    : "bg-amber-50 text-amber-800 border border-amber-200"
+                                }`}
+                              >
+                                {sub.status}
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F4F0FF] text-[#7543DF] border border-purple-100">
+                                {sub.category}
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 capitalize">
+                                {sub.event_type}
+                              </span>
+                              {sub.source_platform && (
+                                <span className="text-[11px] text-[#64607D] capitalize">
+                                  Source: {sub.source_platform}
+                                </span>
+                              )}
+                            </div>
+
+                            <h3 className="text-base sm:text-lg font-black text-[#242136]">
+                              {sub.title}
+                            </h3>
+
+                            <p className="text-xs text-[#64607D]">
+                              Submitted by{" "}
+                              <span className="font-semibold text-[#242136]">
+                                {sub.submitter_full_name ||
+                                  sub.submitter_email ||
+                                  "Participant"}
+                              </span>{" "}
+                              {sub.submitter_email
+                                ? `(${sub.submitter_email}) `
+                                : ""}
+                              • Starts {formatShortDate(sub.start_at)}
+                              {sub.organizer_name
+                                ? ` • External Host: ${sub.organizer_name}`
+                                : ""}
+                            </p>
+
+                            {sub.description && (
+                              <p className="text-xs text-[#64607D] line-clamp-3 leading-relaxed pt-1">
+                                {sub.description}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <a
+                              href={sub.source_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-[#7543DF] bg-[#FAF8FE] hover:bg-[#F4F0FF] border border-purple-200"
+                            >
+                              <Globe className="w-3.5 h-3.5" />
+                              <span>Source Link</span>
+                            </a>
+                          </div>
+                        </div>
+
+                        {sub.status === "pending" && (
+                          <div className="pt-3 border-t border-purple-50 flex flex-col sm:flex-row sm:items-center gap-3">
+                            <input
+                              type="text"
+                              value={moderationNotesById[sub.id] ?? ""}
+                              disabled={isBusy}
+                              onChange={(e) =>
+                                setModerationNotesById((prev) => ({
+                                  ...prev,
+                                  [sub.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Optional moderation note for participant..."
+                              className="flex-1 px-3.5 py-2 rounded-xl text-xs bg-[#FAF8FE] border border-purple-200 focus:outline-none focus:border-[#7543DF]"
+                            />
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleModerateSubmission(sub, "rejected")
+                                }
+                                className="inline-flex items-center gap-1 px-4 py-2 rounded-full text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-600 hover:text-white border border-rose-200 transition-all cursor-pointer disabled:opacity-50"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>Reject</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleModerateSubmission(sub, "approved")
+                                }
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-all cursor-pointer disabled:opacity-50"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                )}
+                                <span>Approve &amp; Publish</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="bg-white rounded-3xl border border-purple-100 p-8 text-center space-y-2">
+                  <Send className="w-8 h-8 text-[#7543DF] mx-auto" />
+                  <h3 className="text-base font-bold text-[#242136]">
+                    No event submissions in this view
+                  </h3>
+                  <p className="text-xs text-[#64607D]">
+                    External event links submitted by participants via AI Event
+                    Importer will appear here for review.
                   </p>
                 </div>
               )}

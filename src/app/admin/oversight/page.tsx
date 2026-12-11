@@ -6,6 +6,7 @@ import {
   getAdminUsers,
 } from "@/lib/admin";
 import { getEventRegistrationCounts } from "@/lib/registrations";
+import { getAdminEventSubmissions } from "@/lib/event-import";
 import AdminOversightClient from "@/components/admin/AdminOversightClient";
 import type { EventRegistrationCounts } from "@/types/registration";
 
@@ -45,12 +46,14 @@ export default async function AdminOversightPage() {
     redirect("/admin/login?error=unauthorized");
   }
 
-  // 3. Fetch platform overview, users, and events in parallel
-  const [overviewResult, usersResult, eventsResult] = await Promise.all([
-    getAdminPlatformOverview(),
-    getAdminUsers({ limit: 200 }),
-    getAdminEvents({ limit: 200 }),
-  ]);
+  // 3. Fetch platform overview, users, events, and external submissions in parallel
+  const [overviewResult, usersResult, eventsResult, submissionsResult] =
+    await Promise.all([
+      getAdminPlatformOverview(),
+      getAdminUsers({ limit: 200 }),
+      getAdminEvents({ limit: 200 }),
+      getAdminEventSubmissions(),
+    ]);
 
   const migrationPending =
     overviewResult.error?.code === "MIGRATION_PENDING" ||
@@ -76,6 +79,7 @@ export default async function AdminOversightPage() {
 
   const users = usersResult.data || [];
   const events = eventsResult.data || [];
+  const submissions = submissionsResult.data || [];
 
   // 4. Load per-event registration counts across all platform events
   let registrationCounts: Record<string, EventRegistrationCounts> = {};
@@ -100,6 +104,7 @@ export default async function AdminOversightPage() {
       overview={overview}
       initialUsers={users}
       initialEvents={events}
+      initialSubmissions={submissions}
       registrationCounts={registrationCounts}
       migrationPending={migrationPending}
       fetchError={fetchError}

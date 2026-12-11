@@ -4,13 +4,13 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ExploreEventsClient from "@/components/explore/ExploreEventsClient";
 import { createClient } from "@/lib/supabase/server";
-import { getVerifiedJwtFromCookies } from "@/lib/auth/session";
 import { getAllPublishedEvents } from "@/lib/events";
 import {
   getEventRegistrationCounts,
   getMyRegistrations,
 } from "@/lib/registrations";
 import { getMyEventAnnouncements } from "@/lib/announcements";
+import { getMyTrackedEventIds } from "@/lib/tracker";
 import type { EventWithOrganizer } from "@/types/event";
 import type { EventAnnouncement } from "@/types/announcement";
 import type {
@@ -26,25 +26,27 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function ExplorePage() {
-  const jwtPayload = await getVerifiedJwtFromCookies();
-  let isAuthenticated = Boolean(jwtPayload);
-  let userEmail: string | null = jwtPayload?.email || null;
-  let userName: string | null =
-    jwtPayload?.full_name ||
-    (userEmail ? userEmail.split("@")[0] : null);
-  let isOrganizerOrAdmin = Boolean(
-    jwtPayload?.roles?.includes("organizer") ||
-      jwtPayload?.roles?.includes("admin")
-  );
+interface ExplorePageProps {
+  searchParams?: Promise<{ view?: string }>;
+}
+
+export default async function ExplorePage({ searchParams }: ExplorePageProps) {
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const initialOnlyMyRegistrations =
+    resolvedSearchParams?.view === "registrations";
+
+  let isAuthenticated = false;
+  let userEmail: string | null = null;
+  let userName: string | null = null;
+  let roles: string[] = [];
+  let isOrganizerOrAdmin = false;
 
   let events: EventWithOrganizer[] = [];
   let fetchError: string | null = null;
   const initialRegistrations: Record<string, EventRegistration> = {};
   let initialCounts: Record<string, EventRegistrationCounts> = {};
   let initialAnnouncements: Record<string, EventAnnouncement[]> = {};
-
-  let hasSupabaseUser = false;
+  let initialTrackedIds: string[] = [];
 
   try {
     const supabase = await createClient();
@@ -54,9 +56,8 @@ export default async function ExplorePage() {
     } = await supabase.auth.getUser();
 
     if (!authError && user) {
-      hasSupabaseUser = true;
       isAuthenticated = true;
-      userEmail = user.email ?? userEmail;
+      userEmail = user.email ?? null;
 
       const { data: profile } = await supabase
         .from("profiles")
@@ -64,9 +65,10 @@ export default async function ExplorePage() {
         .eq("id", user.id)
         .maybeSingle();
 
-      const roles: string[] = Array.isArray(profile?.roles)
-        ? profile.roles
-        : jwtPayload?.roles || [];
+      roles =
+        Array.isArray(profile?.roles) && profile.roles.length > 0
+          ? profile.roles
+          : ["participant"];
       isOrganizerOrAdmin =
         roles.includes("organizer") || roles.includes("admin");
 
@@ -75,13 +77,12 @@ export default async function ExplorePage() {
           ? user.user_metadata.full_name.trim()
           : "";
       userName =
-        profile?.full_name ||
-        jwtPayload?.full_name ||
+        profile?.full_name?.trim() ||
         metaName ||
         (userEmail ? userEmail.split("@")[0] : "Participant");
     }
   } catch {
-    // Treated as unauthenticated and redirected below if no valid JWT exists
+    // Treated as unauthenticated and redirected below
   }
 
   if (!isAuthenticated) {
@@ -89,33 +90,37 @@ export default async function ExplorePage() {
   }
 
   try {
-    if (hasSupabaseUser) {
-      const myRegResult = await getMyRegistrations({ limit: 100 });
-      if (myRegResult.data) {
-        const registeredIds: string[] = [];
-        for (const reg of myRegResult.data) {
-          initialRegistrations[reg.event_id] = {
-            id: reg.id,
-            event_id: reg.event_id,
-            participant_id: reg.participant_id,
-            status: reg.status,
-            registered_at: reg.registered_at,
-            waitlisted_at: reg.waitlisted_at,
-            cancelled_at: reg.cancelled_at,
-            created_at: reg.created_at,
-            updated_at: reg.updated_at,
-          };
-          if (reg.status === "registered") {
-            registeredIds.push(reg.event_id);
-          }
+    const [myRegResult, trackedResult] = await Promise.all([
+      getMyRegistrations({ limit: 100 }),
+      getMyTrackedEventIds(),
+    ]);
+    if (trackedResult.data) {
+      initialTrackedIds = trackedResult.data;
+    }
+    if (myRegResult.data) {
+      const registeredIds: string[] = [];
+      for (const reg of myRegResult.data) {
+        initialRegistrations[reg.event_id] = {
+          id: reg.id,
+          event_id: reg.event_id,
+          participant_id: reg.participant_id,
+          status: reg.status,
+          registered_at: reg.registered_at,
+          waitlisted_at: reg.waitlisted_at,
+          cancelled_at: reg.cancelled_at,
+          created_at: reg.created_at,
+          updated_at: reg.updated_at,
+        };
+        if (reg.status === "registered") {
+          registeredIds.push(reg.event_id);
         }
+      }
 
-        if (registeredIds.length > 0) {
-          const announcementsResult =
-            await getMyEventAnnouncements(registeredIds);
-          if (announcementsResult.data) {
-            initialAnnouncements = announcementsResult.data;
-          }
+      if (registeredIds.length > 0) {
+        const announcementsResult =
+          await getMyEventAnnouncements(registeredIds);
+        if (announcementsResult.data) {
+          initialAnnouncements = announcementsResult.data;
         }
       }
     }
@@ -146,12 +151,21 @@ export default async function ExplorePage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8FE]">
-      <Navbar />
+      <Navbar
+        initialSession={{
+          isAuthenticated: true,
+          userName,
+          userEmail,
+          roles,
+        }}
+      />
       <ExploreEventsClient
         events={events}
         initialRegistrations={initialRegistrations}
         initialCounts={initialCounts}
         initialAnnouncements={initialAnnouncements}
+        initialTrackedIds={initialTrackedIds}
+        initialOnlyMyRegistrations={initialOnlyMyRegistrations}
         isAuthenticated={isAuthenticated}
         userName={userName}
         userEmail={userEmail}

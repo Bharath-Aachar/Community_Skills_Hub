@@ -2,6 +2,7 @@
 
 import { useState, useEffect, FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import AuthCard from "@/components/auth/AuthCard";
@@ -10,6 +11,7 @@ import { createClient } from "@/lib/supabase/client";
 import { CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 
 export default function ResetPasswordPage() {
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -113,8 +115,10 @@ export default function ResetPasswordPage() {
       }
 
       setIsSuccess(true);
-      // Cleanly sign out session after password change so user logs in with new credentials
-      await supabase.auth.signOut();
+      // Cleanly clear both Supabase SSR session and csh_auth_token cookie after password change
+      await supabase.auth.signOut().catch(() => null);
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+      router.refresh();
     } catch (err: unknown) {
       const message =
         err instanceof Error
