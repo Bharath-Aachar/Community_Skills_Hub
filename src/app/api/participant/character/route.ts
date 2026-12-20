@@ -6,9 +6,10 @@ import {
 } from "@/lib/characters";
 
 /**
- * Saves the participant's chosen 3D character variant in a cookie (for immediate
- * SSR/guest consistency across Welcome and Dashboard pages) and persists it to
- * Supabase Auth user_metadata when signed in (preserving existing DB schemas).
+ * Saves the participant's chosen 3D character variant:
+ * - Updates public.profiles.character_variant (when signed in and migration applied)
+ * - Persists character_variant in Supabase Auth user_metadata (when signed in)
+ * - Sets the preference cookie for SSR consistency across Welcome & Dashboard views
  */
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +23,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let persistedToProfile = false;
     let persistedToUserMetadata = false;
 
     try {
@@ -31,20 +33,33 @@ export async function POST(request: NextRequest) {
       } = await supabase.auth.getUser();
 
       if (user) {
-        const { error: updateError } = await supabase.auth.updateUser({
-          data: { character_variant: variant },
-        });
-        if (!updateError) {
+        const [profileRes, authRes] = await Promise.all([
+          supabase
+            .from("profiles")
+            .update({ character_variant: variant })
+            .eq("id", user.id)
+            .select("id")
+            .maybeSingle(),
+          supabase.auth.updateUser({
+            data: { character_variant: variant },
+          }),
+        ]);
+
+        if (!profileRes.error && profileRes.data) {
+          persistedToProfile = true;
+        }
+        if (!authRes.error) {
           persistedToUserMetadata = true;
         }
       }
     } catch {
-      // Guest selection still persists cleanly via HTTP cookie + client storage
+      // Guest selection still persists cleanly via cookie + client storage
     }
 
     const response = NextResponse.json({
       ok: true,
       variant,
+      persistedToProfile,
       persistedToUserMetadata,
     });
 

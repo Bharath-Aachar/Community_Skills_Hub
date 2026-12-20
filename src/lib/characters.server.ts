@@ -8,14 +8,22 @@ import {
 
 /**
  * Resolves the user's chosen 3D character variant consistently on the server
- * from explicit user metadata or the preference cookie (never inferred from names).
+ * from explicit user/profile preference first, or cookie for unauthenticated
+ * visitors, falling back to DEFAULT_CHARACTER_VARIANT (never inferred from names).
  */
 export async function getServerCharacterVariant(
-  metaVariant?: unknown
+  profileOrMetaVariant?: unknown,
+  isAuthenticated: boolean = false
 ): Promise<CharacterVariant> {
-  const fromMeta = parseCharacterVariant(metaVariant);
-  if (fromMeta) {
-    return fromMeta;
+  const fromProfile = parseCharacterVariant(profileOrMetaVariant);
+  if (fromProfile) {
+    return fromProfile;
+  }
+
+  // For authenticated users without a saved profile preference, return the
+  // clean neutral fallback so another session's cookie cannot override them.
+  if (isAuthenticated) {
+    return DEFAULT_CHARACTER_VARIANT;
   }
 
   try {

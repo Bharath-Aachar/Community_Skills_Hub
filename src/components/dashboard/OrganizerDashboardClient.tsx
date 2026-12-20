@@ -417,7 +417,7 @@ export default function OrganizerDashboardClient({
       />
 
       {/* Footer */}
-      <Footer />
+      <Footer reserveDockSpace />
 
       <BottomDock
         isAuthenticated

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { shouldShowDashboardBottomDock } from "@/lib/navigation";
 import {
   BarChart3,
   Bell,
@@ -34,6 +35,10 @@ export default function BottomDock({
   onToggleNotifications,
 }: BottomDockProps) {
   const pathname = usePathname();
+  if (!shouldShowDashboardBottomDock(pathname, isAuthenticated)) {
+    return null;
+  }
+
   const isAdminRoute = pathname.startsWith("/admin") && pathname !== "/admin/login";
   const dockMode: DockMode =
     isAuthenticated && isOrganizerOrAdmin && isAdminRoute

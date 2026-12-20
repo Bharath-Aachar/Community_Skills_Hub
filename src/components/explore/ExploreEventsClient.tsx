@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -15,6 +16,7 @@ import {
   FileText,
   Globe,
   Laptop,
+  Link2,
   Loader2,
   MapPin,
   Megaphone,
@@ -782,6 +784,18 @@ export default function ExploreEventsClient({
                 Reserve your spot in one click or track your waitlist status.
               </p>
             </div>
+
+            {isAuthenticated && (
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <Link
+                  href="/participant/submit-event"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-xs sm:text-sm font-semibold text-[#101B3C] bg-[#FFFCF7]/95 hover:bg-[#FFF1DF] border border-white/80 shadow-lg shadow-black/10 transition-all active:scale-95"
+                >
+                  <Link2 className="w-4 h-4 text-[#173C91]" />
+                  <span>Import Event with AI</span>
+                </Link>
+              </div>
+            )}
           </div>
         </section>
 

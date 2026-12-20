@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { attachJwtCookieForUser, resolveUserProfile } from "@/lib/auth/session";
+import { CHARACTER_COOKIE_NAME } from "@/lib/characters";
 
 /**
  * Validates that a redirect path is a safe internal relative path.
@@ -90,6 +91,19 @@ export async function GET(request: NextRequest) {
         const { profile } = await resolveUserProfile(supabase, user);
         if (profile) {
           await attachJwtCookieForUser(response, profile, true);
+          if (profile.character_variant) {
+            response.cookies.set(
+              CHARACTER_COOKIE_NAME,
+              profile.character_variant,
+              {
+                path: "/",
+                maxAge: 60 * 60 * 24 * 365,
+                sameSite: "lax",
+              }
+            );
+          } else {
+            response.cookies.delete(CHARACTER_COOKIE_NAME);
+          }
         }
       }
 

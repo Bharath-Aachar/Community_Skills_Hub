@@ -171,7 +171,7 @@ export default async function MyRegistrationsPage() {
         nowMs={pageData.nowMs}
         fetchError={pageData.fetchError}
       />
-      <Footer />
+      <Footer reserveDockSpace />
     </div>
   );
 }

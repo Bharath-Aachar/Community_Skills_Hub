@@ -26,18 +26,21 @@ export default function ParticipantAuthCard({
     tabParam === "signup" || tabParam === "login" ? tabParam : initialTab;
 
   const [activeTab, setActiveTab] = useState<ParticipantAuthTab>(resolvedTab);
+  const [signupStep, setSignupStep] = useState<"character" | "form">("character");
   const [prevResolvedTab, setPrevResolvedTab] =
     useState<ParticipantAuthTab>(resolvedTab);
 
   if (resolvedTab !== prevResolvedTab) {
     setPrevResolvedTab(resolvedTab);
     setActiveTab(resolvedTab);
+    setSignupStep("character");
   }
 
   const isLogin = activeTab === "login";
 
   return (
     <AuthCard
+      maxWidthClass={!isLogin && signupStep === "character" ? "max-w-2xl" : "max-w-md"}
       badge={isLogin ? "Participant Portal" : "Participant Registration"}
       title={isLogin ? "Welcome Back" : "Create Your Account"}
       subtitle={
@@ -51,7 +54,10 @@ export default function ParticipantAuthCard({
             {isLogin ? "Don't have an account? " : "Already have an account? "}
             <button
               type="button"
-              onClick={() => setActiveTab(isLogin ? "signup" : "login")}
+              onClick={() => {
+                setSignupStep("character");
+                setActiveTab(isLogin ? "signup" : "login");
+              }}
               className="font-semibold text-[#7543DF] hover:text-[#6332C9] hover:underline transition-colors cursor-pointer"
             >
               {isLogin ? "Sign Up" : "Log In"}
@@ -92,7 +98,10 @@ export default function ParticipantAuthCard({
           type="button"
           role="tab"
           aria-selected={!isLogin}
-          onClick={() => setActiveTab("signup")}
+          onClick={() => {
+            setSignupStep("character");
+            setActiveTab("signup");
+          }}
           className={`py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all duration-150 cursor-pointer ${
             !isLogin
               ? "bg-white text-[#7543DF] shadow-xs"
@@ -107,7 +116,10 @@ export default function ParticipantAuthCard({
       {isLogin ? (
         <LoginForm />
       ) : (
-        <SignupForm onSwitchToLogin={() => setActiveTab("login")} />
+        <SignupForm
+          onSwitchToLogin={() => setActiveTab("login")}
+          onStepChange={(next) => setSignupStep(next)}
+        />
       )}
     </AuthCard>
   );

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { clearAuthJwtCookie } from "@/lib/auth/jwt";
 import { attachJwtCookieForUser, resolveUserProfile } from "@/lib/auth/session";
+import { CHARACTER_COOKIE_NAME } from "@/lib/characters";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -131,6 +132,15 @@ export async function POST(request: NextRequest) {
 
     const response = NextResponse.json({ user: profile }, { status: 200 });
     await attachJwtCookieForUser(response, profile, rememberMe);
+    if (profile.character_variant) {
+      response.cookies.set(CHARACTER_COOKIE_NAME, profile.character_variant, {
+        path: "/",
+        maxAge: 60 * 60 * 24 * 365,
+        sameSite: "lax",
+      });
+    } else {
+      response.cookies.delete(CHARACTER_COOKIE_NAME);
+    }
     return response;
   } catch (err) {
     const message =

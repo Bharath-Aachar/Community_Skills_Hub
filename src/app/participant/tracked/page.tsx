@@ -101,7 +101,7 @@ export default async function TrackedEventsPage({
         migrationPending={migrationPending}
         fetchError={fetchError}
       />
-      <Footer />
+      <Footer reserveDockSpace />
     </div>
   );
 }

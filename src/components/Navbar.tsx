@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Logo from "./Logo";
 import BottomDock from "./BottomDock";
+import { shouldShowDashboardBottomDock } from "@/lib/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   DEFAULT_CHARACTER_VARIANT,
@@ -415,7 +416,7 @@ export default function Navbar({
                     href="/login"
                     className="text-[#101B3C] hover:text-[#173C91] px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors duration-150 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173C91]"
                   >
-                    Log In
+                    Sign In
                   </Link>
                   <Link
                     href="/signup"
@@ -430,14 +431,16 @@ export default function Navbar({
         </div>
       </header>
 
-      <BottomDock
-        isAuthenticated={isAuthenticated}
-        isOrganizerOrAdmin={isOrganizerOrAdmin}
-        isAdmin={isAdmin}
-        unreadCount={visibleUnreadCount}
-        notifOpen={notifOpen}
-        onToggleNotifications={handleToggleNotifications}
-      />
+      {shouldShowDashboardBottomDock(pathname, isAuthenticated) && (
+        <BottomDock
+          isAuthenticated={isAuthenticated}
+          isOrganizerOrAdmin={isOrganizerOrAdmin}
+          isAdmin={isAdmin}
+          unreadCount={visibleUnreadCount}
+          notifOpen={notifOpen}
+          onToggleNotifications={handleToggleNotifications}
+        />
+      )}
     </>
   );
 }

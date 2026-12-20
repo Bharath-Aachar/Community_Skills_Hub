@@ -2,12 +2,14 @@
 
 import { useState, useMemo, type FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
   Loader2,
@@ -16,10 +18,18 @@ import {
   RotateCcw,
   Save,
   ShieldCheck,
+  Sparkles,
   Ticket,
   User,
   X,
 } from "lucide-react";
+import {
+  CHARACTER_LIST,
+  CHARACTER_STORAGE_KEY,
+  DEFAULT_CHARACTER_VARIANT,
+  resolveCharacterOption,
+  type CharacterVariant,
+} from "@/lib/characters";
 import type { ParticipantProfile } from "@/types/profile";
 import {
   PROFILE_NAME_MAX_LENGTH,
@@ -37,22 +47,6 @@ interface FeedbackBanner {
   type: "success" | "error";
   title: string;
   message: string;
-}
-
-function getAvatarInitials(fullName: string, email: string): string {
-  const cleanName = fullName.trim();
-  if (cleanName.length > 0) {
-    const parts = cleanName.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-    }
-    return cleanName.slice(0, 2).toUpperCase();
-  }
-  const cleanEmail = email.trim();
-  if (cleanEmail.length > 0) {
-    return cleanEmail.slice(0, 2).toUpperCase();
-  }
-  return "CS";
 }
 
 function formatDate(iso: string | null | undefined, includeTime = false): string {
@@ -90,13 +84,21 @@ export default function ParticipantProfileClient({
   }, [initialProfile, savedSnapshot]);
 
   const savedFullName = profile?.full_name ?? "";
+  const savedCharacterVariant: CharacterVariant =
+    profile?.character_variant ?? DEFAULT_CHARACTER_VARIANT;
   const [fullNameInput, setFullNameInput] = useState<string>(savedFullName);
+  const [characterInput, setCharacterInput] = useState<CharacterVariant>(
+    savedCharacterVariant
+  );
   const [nameTouched, setNameTouched] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 
   const trimmedInput = fullNameInput.trim();
-  const hasChanges = profile !== null && trimmedInput !== savedFullName.trim();
+  const hasNameChanges = profile !== null && trimmedInput !== savedFullName.trim();
+  const hasCharacterChanges =
+    profile !== null && characterInput !== profile.character_variant;
+  const hasChanges = hasNameChanges || hasCharacterChanges;
   const clientValidation = validateProfileFullName(fullNameInput);
   const showInlineError = nameTouched && !clientValidation.valid;
 
@@ -104,9 +106,7 @@ export default function ParticipantProfileClient({
     profile?.full_name?.trim() ||
     profile?.email?.split("@")[0] ||
     "Participant";
-  const initials = profile
-    ? getAvatarInitials(profile.full_name, profile.email)
-    : "CS";
+  const activeCharacter = resolveCharacterOption(characterInput);
   const roles =
     profile && profile.roles.length > 0 ? profile.roles : ["participant"];
   const memberSinceIso = profile?.auth_created_at || profile?.created_at || null;
@@ -114,6 +114,7 @@ export default function ParticipantProfileClient({
   const handleReset = () => {
     if (!profile || isSaving) return;
     setFullNameInput(profile.full_name);
+    setCharacterInput(profile.character_variant ?? DEFAULT_CHARACTER_VARIANT);
     setNameTouched(false);
     setFeedback(null);
   };
@@ -135,14 +136,17 @@ export default function ParticipantProfileClient({
       return;
     }
 
-    if (validation.value === savedFullName.trim()) {
+    if (!hasChanges) {
       return;
     }
 
     setIsSaving(true);
 
     try {
-      const result = await updateParticipantProfileAction(validation.value);
+      const result = await updateParticipantProfileAction(
+        validation.value,
+        characterInput
+      );
 
       if (result.error) {
         if (result.error.code === "UNAUTHORIZED") {
@@ -164,12 +168,23 @@ export default function ParticipantProfileClient({
           override: updatedProfile,
         });
         setFullNameInput(updatedProfile.full_name);
+        setCharacterInput(
+          updatedProfile.character_variant ?? characterInput
+        );
+        try {
+          window.localStorage.setItem(
+            CHARACTER_STORAGE_KEY,
+            updatedProfile.character_variant ?? characterInput
+          );
+        } catch {
+          // Ignore storage error
+        }
         setNameTouched(false);
         setFeedback({
           type: "success",
           title: "Profile Updated",
           message:
-            "Your display name has been saved and updated across Community Skills Hub.",
+            "Your profile details and 3D character preference have been saved across Community Skills Hub.",
         });
         router.refresh();
       }
@@ -290,12 +305,14 @@ export default function ParticipantProfileClient({
             <aside className="lg:col-span-5 space-y-5">
               <section className="bg-white rounded-3xl border border-purple-100/90 p-6 sm:p-7 shadow-xs space-y-6">
                 <div className="flex items-center gap-4">
-                  {/* Default Avatar Display (No Avatar Upload Bucket Configured) */}
-                  <div
-                    aria-label="Default participant avatar"
-                    className="w-20 h-20 rounded-3xl bg-gradient-to-br from-[#302063] via-[#5C33BF] to-[#7543DF] text-white flex items-center justify-center text-2xl font-black tracking-tight shadow-lg shadow-[#7543DF]/25 shrink-0 select-none"
-                  >
-                    {initials}
+                  <div className="relative w-20 h-20 rounded-3xl overflow-hidden border-2 border-[#173C91]/20 bg-[#FFF1DF] shadow-lg shadow-[#173C91]/15 shrink-0 select-none">
+                    <Image
+                      src={activeCharacter.imageSrc}
+                      alt={activeCharacter.alt}
+                      fill
+                      sizes="80px"
+                      className="object-cover object-top"
+                    />
                   </div>
 
                   <div className="min-w-0 space-y-1">
@@ -321,12 +338,16 @@ export default function ParticipantProfileClient({
                   </div>
                 </div>
 
-                {/* Default Avatar Notice */}
-                <div className="p-3.5 rounded-2xl bg-[#FAF8FE] border border-purple-100 text-xs text-[#64607D] leading-relaxed flex items-start gap-2.5">
-                  <User className="w-4 h-4 text-[#7543DF] shrink-0 mt-0.5" />
+                {/* Active 3D Character Notice */}
+                <div className="p-3.5 rounded-2xl bg-[#FFF1DF]/65 border border-[#173C91]/12 text-xs text-[#4C5673] leading-relaxed flex items-start gap-2.5">
+                  <Sparkles className="w-4 h-4 text-[#173C91] shrink-0 mt-0.5" />
                   <span>
-                    Showing your generated monogram avatar. Custom profile
-                    avatar uploads are not enabled in this workspace.
+                    Showing your{" "}
+                    <strong className="text-[#101B3C]">
+                      {activeCharacter.shortLabel}
+                    </strong>{" "}
+                    3D student companion. You can switch companions in Account
+                    Details.
                   </span>
                 </div>
 
@@ -459,6 +480,63 @@ export default function ParticipantProfileClient({
                       and greeting. Minimum {PROFILE_NAME_MIN_LENGTH} characters.
                     </p>
                   )}
+                </div>
+
+                {/* Character Companion Selection */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="block text-xs sm:text-sm font-bold text-[#242136]">
+                      3D Student Companion
+                    </span>
+                    <span className="text-[11px] font-semibold text-[#173C91]">
+                      {profile.character_variant
+                        ? `${activeCharacter.shortLabel} selected`
+                        : "Default fallback"}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {CHARACTER_LIST.map((option) => {
+                      const isSelected = characterInput === option.variant;
+                      return (
+                        <button
+                          key={option.variant}
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => setCharacterInput(option.variant)}
+                          aria-pressed={isSelected}
+                          className={`relative flex items-center gap-3 p-3 rounded-2xl text-left transition-all cursor-pointer disabled:opacity-60 ${
+                            isSelected
+                              ? "bg-[#F2F6FF] border-2 border-[#173C91] ring-2 ring-[#2563EB]/15 shadow-xs"
+                              : "bg-[#FAF8FE] border-2 border-purple-100 hover:border-[#2563EB]/40"
+                          }`}
+                        >
+                          <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-[#FFF1DF] border border-[#173C91]/15 shrink-0">
+                            <Image
+                              src={option.imageSrc}
+                              alt={option.alt}
+                              fill
+                              sizes="48px"
+                              className="object-cover object-top"
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs sm:text-sm font-bold text-[#101B3C]">
+                              {option.shortLabel} Character
+                            </p>
+                            <p className="text-[11px] text-[#64607D] truncate">
+                              {option.accentLabel}
+                            </p>
+                          </div>
+                          {isSelected && (
+                            <span className="w-6 h-6 rounded-full bg-[#173C91] text-white flex items-center justify-center shrink-0">
+                              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* Read-Only Email Address */}

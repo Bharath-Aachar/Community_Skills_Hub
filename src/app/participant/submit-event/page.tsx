@@ -70,7 +70,7 @@ export default async function SubmitEventPage() {
         migrationPending={migrationPending}
         fetchError={fetchError}
       />
-      <Footer />
+      <Footer reserveDockSpace />
     </div>
   );
 }

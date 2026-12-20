@@ -8,6 +8,7 @@ interface AuthCardProps {
   children: ReactNode;
   footer?: ReactNode;
   organizerBadge?: boolean;
+  maxWidthClass?: string;
 }
 
 export default function AuthCard({
@@ -17,9 +18,12 @@ export default function AuthCard({
   children,
   footer,
   organizerBadge = false,
+  maxWidthClass = "max-w-md",
 }: AuthCardProps) {
   return (
-    <div className="w-full max-w-md mx-auto bg-white rounded-2xl p-6 sm:p-8 border border-purple-100 shadow-xl shadow-purple-950/5 animate-fade-in text-left">
+    <div
+      className={`w-full ${maxWidthClass} mx-auto bg-[#FFFCF7]/95 backdrop-blur-xl rounded-3xl p-6 sm:p-8 border border-[#173C91]/12 shadow-xl shadow-[#101B3C]/6 animate-fade-in text-left transition-all duration-300`}
+    >
       {/* Top Header & Branding */}
       <div className="flex flex-col items-center text-center mb-6">
         <Logo />

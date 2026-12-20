@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { clearAuthJwtCookie } from "@/lib/auth/jwt";
+import { CHARACTER_COOKIE_NAME } from "@/lib/characters";
 
 async function handleSignOut(request: NextRequest) {
   const { origin } = new URL(request.url);
@@ -32,6 +33,7 @@ async function handleSignOut(request: NextRequest) {
   }
 
   clearAuthJwtCookie(response);
+  response.cookies.delete(CHARACTER_COOKIE_NAME);
   return response;
 }
 

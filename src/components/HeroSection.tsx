@@ -3,27 +3,18 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Award,
   BookOpen,
   CalendarDays,
-  Check,
   Code2,
   Sparkles,
   Users,
 } from "lucide-react";
-import {
-  CHARACTER_LIST,
-  CHARACTER_STORAGE_KEY,
-  resolveCharacterOption,
-  type CharacterVariant,
-} from "@/lib/characters";
 import RoleSelectionCards from "./RoleSelectionCards";
 
 interface HeroSectionProps {
-  initialCharacterVariant: CharacterVariant;
   isAuthenticated?: boolean;
 }
 
@@ -66,43 +57,9 @@ const FLOATING_BADGES = [
 ] as const;
 
 export default function HeroSection({
-  initialCharacterVariant,
   isAuthenticated = false,
 }: HeroSectionProps) {
-  const router = useRouter();
-  const [selectedVariant, setSelectedVariant] = useState<CharacterVariant>(
-    initialCharacterVariant
-  );
-  const [savingVariant, setSavingVariant] = useState(false);
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
-
-  const activeCharacter = resolveCharacterOption(selectedVariant);
-
-  const handleSelectCharacter = async (variant: CharacterVariant) => {
-    if (variant === selectedVariant || savingVariant) return;
-    setSelectedVariant(variant);
-    setSavingVariant(true);
-
-    try {
-      try {
-        window.localStorage.setItem(CHARACTER_STORAGE_KEY, variant);
-      } catch {
-        // Ignore storage restriction
-      }
-
-      await fetch("/api/participant/character", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variant }),
-      });
-
-      router.refresh();
-    } catch {
-      // Keep immediate UI update even if offline
-    } finally {
-      setSavingVariant(false);
-    }
-  };
 
   return (
     <section className="relative overflow-hidden bg-[#FFF1DF] text-[#101B3C] pt-10 sm:pt-14 lg:pt-16 pb-20 sm:pb-24">
@@ -181,7 +138,7 @@ export default function HeroSection({
             </div>
           </div>
 
-          {/* Right Column: 3D Character Visual + Floating Icons + Switcher */}
+          {/* Right Column: Supplied 3D Student Collaboration Illustration + Floating Icons */}
           <div
             className="lg:col-span-6 flex flex-col items-center animate-fade-in-delay-1"
             onMouseMove={(e) => {
@@ -192,17 +149,17 @@ export default function HeroSection({
             }}
             onMouseLeave={() => setParallax({ x: 0, y: 0 })}
           >
-            <div className="relative w-full max-w-[440px] sm:max-w-[490px] mx-auto px-3 sm:px-0">
-              {/* Organic Cobalt Blue Backdrop Blob */}
+            <div className="relative w-full max-w-[460px] sm:max-w-[520px] mx-auto px-3 sm:px-0">
+              {/* Organic Cobalt Blue & Olive Backdrop Aura */}
               <div
                 aria-hidden="true"
                 className="absolute -inset-3 sm:-inset-5 rounded-[3rem] bg-gradient-to-br from-[#173C91]/18 via-[#2563EB]/12 to-[#737B45]/16 blur-xl"
               />
 
-              {/* Glass Studio Frame */}
+              {/* Frosted Glass Showcase Frame Preserving Aspect Ratio */}
               <div className="relative rounded-[2.5rem] bg-[#FFFCF7]/75 backdrop-blur-2xl border border-white/90 p-3 sm:p-4 shadow-[0_28px_70px_-20px_rgba(16,27,60,0.22)]">
                 <div
-                  className="relative aspect-square w-full overflow-hidden rounded-[2rem] bg-[#FFF1DF] transition-transform duration-300 ease-out"
+                  className="relative aspect-[691/654] w-full overflow-hidden rounded-[2rem] bg-[#FFF1DF] transition-transform duration-300 ease-out"
                   style={{
                     transform: `translate3d(${parallax.x * 0.4}px, ${
                       parallax.y * 0.4
@@ -210,13 +167,13 @@ export default function HeroSection({
                   }}
                 >
                   <Image
-                    key={activeCharacter.variant}
-                    src={activeCharacter.imageSrc}
-                    alt={activeCharacter.alt}
-                    fill
+                    src="/characters/community-group-hero.jpg"
+                    alt="3D illustration of four students collaborating together around a laptop framed by cobalt blue shapes and skill icons"
+                    width={691}
+                    height={654}
                     priority
-                    sizes="(max-width: 768px) 92vw, 480px"
-                    className="object-cover animate-float-soft transition-opacity duration-300"
+                    sizes="(max-width: 768px) 92vw, 500px"
+                    className="w-full h-full object-contain animate-float-soft"
                   />
                 </div>
               </div>
@@ -264,48 +221,6 @@ export default function HeroSection({
                         {badge.label}
                       </span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Interactive Male / Female Character Selector Pill */}
-            <div className="mt-6 inline-flex flex-wrap items-center justify-center gap-2 rounded-full bg-[#FFFCF7]/88 backdrop-blur-xl border border-white px-3 py-2 shadow-[0_12px_32px_-10px_rgba(16,27,60,0.14)]">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#101B3C]/65 pl-2 pr-1">
-                Choose Character
-              </span>
-              <div
-                role="group"
-                aria-label="Choose your 3D character variant"
-                className="inline-flex items-center gap-1.5"
-              >
-                {CHARACTER_LIST.map((option) => {
-                  const isActive = option.variant === selectedVariant;
-                  return (
-                    <button
-                      key={option.variant}
-                      type="button"
-                      onClick={() => void handleSelectCharacter(option.variant)}
-                      aria-pressed={isActive}
-                      disabled={savingVariant}
-                      className={`inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer ${
-                        isActive
-                          ? "bg-[#173C91] text-[#FFFCF7] shadow-sm"
-                          : "bg-[#FFF1DF]/80 text-[#101B3C] hover:bg-[#173C91]/10"
-                      }`}
-                    >
-                      <span className="relative w-6 h-6 rounded-full overflow-hidden border border-white/70 shrink-0">
-                        <Image
-                          src={option.imageSrc}
-                          alt={option.label}
-                          fill
-                          sizes="24px"
-                          className="object-cover"
-                        />
-                      </span>
-                      <span>{option.shortLabel}</span>
-                      {isActive && <Check className="w-3.5 h-3.5" />}
-                    </button>
                   );
                 })}
               </div>

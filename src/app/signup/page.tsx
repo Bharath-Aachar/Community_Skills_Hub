@@ -34,7 +34,7 @@ export default async function SignupPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8FE]">
+    <div className="min-h-screen flex flex-col bg-[#FFF1DF]">
       <Navbar />
 
       <main className="flex-1 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
