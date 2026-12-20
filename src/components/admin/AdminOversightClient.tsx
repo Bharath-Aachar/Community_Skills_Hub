@@ -1621,7 +1621,7 @@ export default function AdminOversightClient({
         </section>
       </main>
 
-      <Footer />
+      <Footer reserveDockSpace />
 
       {/* Event Details Modal (reused with admin moderation callbacks) */}
       <EventDetailsModal

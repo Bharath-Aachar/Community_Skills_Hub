@@ -172,7 +172,7 @@ export default async function ExplorePage({ searchParams }: ExplorePageProps) {
         isOrganizerOrAdmin={isOrganizerOrAdmin}
         fetchError={fetchError}
       />
-      <Footer />
+      <Footer reserveDockSpace />
     </div>
   );
 }

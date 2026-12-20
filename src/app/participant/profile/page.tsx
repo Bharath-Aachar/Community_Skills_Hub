@@ -5,6 +5,7 @@ import Footer from "@/components/Footer";
 import ParticipantProfileClient from "@/components/participant/ParticipantProfileClient";
 import { createClient } from "@/lib/supabase/server";
 import { getMyProfile } from "@/lib/profile";
+import { getServerCharacterVariant } from "@/lib/characters.server";
 
 export const metadata: Metadata = {
   title: "My Profile | Community Skills Hub",
@@ -42,22 +43,28 @@ export default async function ParticipantProfilePage() {
     "Participant";
   const roles =
     profile && profile.roles.length > 0 ? profile.roles : ["participant"];
+  const initialCharacterVariant = await getServerCharacterVariant(
+    profile?.character_variant ?? user.user_metadata?.character_variant,
+    true
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8FE]">
       <Navbar
+        initialCharacterVariant={initialCharacterVariant}
         initialSession={{
           isAuthenticated: true,
           userName,
           userEmail,
           roles,
+          characterVariant: initialCharacterVariant,
         }}
       />
       <ParticipantProfileClient
         initialProfile={profile}
         fetchError={profileResult.error?.message ?? null}
       />
-      <Footer />
+      <Footer reserveDockSpace />
     </div>
   );
 }

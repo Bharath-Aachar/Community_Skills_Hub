@@ -14,6 +14,8 @@ export default async function WelcomePage() {
   let roles: string[] = [];
   let metaCharacter: unknown = null;
 
+  let profileCharacter: unknown = null;
+
   try {
     const supabase = await createClient();
     const {
@@ -26,11 +28,28 @@ export default async function WelcomePage() {
       userEmail = user.email ?? null;
       metaCharacter = user.user_metadata?.character_variant;
 
-      const { data: profile } = await supabase
+      const { data: primaryProfile, error: primaryError } = await supabase
         .from("profiles")
-        .select("full_name, roles")
+        .select("full_name, roles, character_variant")
         .eq("id", user.id)
         .maybeSingle();
+
+      const profile =
+        primaryError &&
+        (primaryError.code === "42703" || primaryError.code === "PGRST204")
+          ? (
+              await supabase
+                .from("profiles")
+                .select("full_name, roles")
+                .eq("id", user.id)
+                .maybeSingle()
+            ).data
+          : primaryProfile;
+
+      profileCharacter =
+        profile && "character_variant" in profile
+          ? profile.character_variant
+          : null;
 
       roles =
         Array.isArray(profile?.roles) && profile.roles.length > 0
@@ -49,7 +68,10 @@ export default async function WelcomePage() {
     // Render cleanly for unauthenticated guests
   }
 
-  const initialCharacterVariant = await getServerCharacterVariant(metaCharacter);
+  const initialCharacterVariant = await getServerCharacterVariant(
+    profileCharacter ?? metaCharacter,
+    isAuthenticated
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FFF1DF]">
@@ -69,10 +91,7 @@ export default async function WelcomePage() {
       />
 
       <main className="flex-1">
-        <HeroSection
-          initialCharacterVariant={initialCharacterVariant}
-          isAuthenticated={isAuthenticated}
-        />
+        <HeroSection isAuthenticated={isAuthenticated} />
         <AboutSection />
       </main>
 

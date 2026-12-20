@@ -39,10 +39,7 @@ export async function GET() {
           email: profile.email,
           full_name: profile.full_name,
           roles: profile.roles,
-          character_variant:
-            typeof user.user_metadata?.character_variant === "string"
-              ? user.user_metadata.character_variant
-              : null,
+          character_variant: profile.character_variant,
         },
       },
       { status: 200 }

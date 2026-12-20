@@ -2,10 +2,22 @@
 
 import { useState, FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import AuthInput from "@/components/auth/AuthInput";
 import PasswordInput from "@/components/auth/PasswordInput";
-import { CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import CharacterSelectorCards from "@/components/auth/CharacterSelectorCards";
+import {
+  CHARACTER_OPTIONS,
+  CHARACTER_STORAGE_KEY,
+  type CharacterVariant,
+} from "@/lib/characters";
+import {
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  ArrowLeft,
+} from "lucide-react";
 
 interface FormErrors {
   fullName?: string;
@@ -17,13 +29,21 @@ interface FormErrors {
 
 interface SignupFormProps {
   onSwitchToLogin?: () => void;
+  onStepChange?: (step: "character" | "form") => void;
 }
 
 /**
- * Reusable participant registration form backed by Supabase Auth.
+ * Reusable two-step participant registration flow (3D character selection + signup details)
+ * backed by Supabase Auth and profile preference persistence.
  */
-export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
+export default function SignupForm({
+  onSwitchToLogin,
+  onStepChange,
+}: SignupFormProps) {
   const router = useRouter();
+  const [step, setStep] = useState<"character" | "form">("character");
+  const [selectedCharacter, setSelectedCharacter] =
+    useState<CharacterVariant | null>(null);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -75,9 +95,25 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
     return Object.keys(newErrors).length === 0;
   };
 
+  const updateStep = (nextStep: "character" | "form") => {
+    setStep(nextStep);
+    onStepChange?.(nextStep);
+  };
+
+  const handleContinueFromCharacter = () => {
+    if (!selectedCharacter) return;
+    setGeneralError(null);
+    updateStep("form");
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setGeneralError(null);
+
+    if (!selectedCharacter) {
+      updateStep("character");
+      return;
+    }
 
     if (!validate() || isSubmitting) {
       return;
@@ -95,6 +131,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
           fullName: fullName.trim(),
           email: email.trim(),
           password,
+          characterVariant: selectedCharacter,
         }),
       });
 
@@ -103,6 +140,12 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
       if (!response.ok) {
         setGeneralError(data?.error || "Unable to create your account.");
         return;
+      }
+
+      try {
+        window.localStorage.setItem(CHARACTER_STORAGE_KEY, selectedCharacter);
+      } catch {
+        // Ignore storage error
       }
 
       if (data?.requiresEmailVerification === false) {
@@ -159,8 +202,56 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
     );
   }
 
+  if (step === "character") {
+    return (
+      <CharacterSelectorCards
+        selectedVariant={selectedCharacter}
+        onSelect={(variant) => setSelectedCharacter(variant)}
+        onContinue={handleContinueFromCharacter}
+      />
+    );
+  }
+
+  const chosenOption = selectedCharacter
+    ? CHARACTER_OPTIONS[selectedCharacter]
+    : null;
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      {chosenOption && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#FFF1DF]/70 border border-[#173C91]/15 px-3.5 py-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-11 h-11 rounded-xl overflow-hidden border border-[#173C91]/20 bg-[#FFFCF7] shrink-0">
+              <Image
+                src={chosenOption.imageSrc}
+                alt={chosenOption.alt}
+                fill
+                sizes="44px"
+                className="object-cover object-top"
+              />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#173C91]">
+                Step 2 of 2 • Account Details
+              </p>
+              <p className="text-xs font-bold text-[#101B3C] truncate">
+                {chosenOption.shortLabel} Character Selected
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => updateStep("character")}
+            disabled={isSubmitting}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold text-[#173C91] bg-[#FFFCF7] hover:bg-[#2563EB]/10 border border-[#173C91]/15 transition-colors cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3 h-3" />
+            <span>Change</span>
+          </button>
+        </div>
+      )}
+
       {generalError && (
         <div
           className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs sm:text-sm"
@@ -274,7 +365,7 @@ export default function SignupForm({ onSwitchToLogin }: SignupFormProps) {
       <button
         type="submit"
         disabled={isSubmitting}
-        className="w-full mt-4 flex items-center justify-center gap-2 px-5 py-3 text-sm sm:text-base font-semibold text-white bg-[#7543DF] hover:bg-[#6332C9] disabled:bg-purple-300 rounded-xl shadow-sm hover:shadow transition-all duration-200 active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed"
+        className="w-full mt-4 flex items-center justify-center gap-2 px-5 py-3 text-sm sm:text-base font-semibold text-[#FFFCF7] bg-[#173C91] hover:bg-[#2563EB] disabled:opacity-50 rounded-full shadow-sm hover:shadow transition-all duration-200 active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed"
       >
         {isSubmitting ? (
           <>

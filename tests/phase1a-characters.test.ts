@@ -29,5 +29,17 @@ describe("Phase 1A — 3D Character Selection", () => {
     const male = resolveCharacterOption("male");
     assert.equal(male.variant, "male");
     assert.equal(male.imageSrc, "/characters/student-male.jpg");
+
+    const female = resolveCharacterOption("female");
+    assert.equal(female.variant, "female");
+    assert.equal(female.imageSrc, "/characters/student-female.jpg");
+  });
+
+  it("provides a deterministic fallback when existing users have no saved preference", () => {
+    const missingPref = resolveCharacterOption(null);
+    assert.equal(missingPref.variant, DEFAULT_CHARACTER_VARIANT);
+
+    const emptyPref = resolveCharacterOption("");
+    assert.equal(emptyPref.variant, DEFAULT_CHARACTER_VARIANT);
   });
 });

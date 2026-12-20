@@ -1,11 +1,19 @@
 import Link from "next/link";
 import Logo from "./Logo";
 
-export default function Footer() {
+interface FooterProps {
+  reserveDockSpace?: boolean;
+}
+
+export default function Footer({ reserveDockSpace = false }: FooterProps) {
   const currentYear = new Date().getFullYear();
 
   return (
-    <footer className="bg-[#FFFCF7] border-t border-[#173C91]/10 text-[#101B3C] pb-24 md:pb-28">
+    <footer
+      className={`bg-[#FFFCF7] border-t border-[#173C91]/10 text-[#101B3C] ${
+        reserveDockSpace ? "pb-24 md:pb-28" : ""
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 lg:gap-12">
           {/* Column 1: Branding & Description */}

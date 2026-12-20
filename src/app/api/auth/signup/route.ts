@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { attachJwtCookieForUser, resolveUserProfile } from "@/lib/auth/session";
+import {
+  CHARACTER_COOKIE_NAME,
+  parseCharacterVariant,
+} from "@/lib/characters";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -18,6 +22,7 @@ export async function POST(request: NextRequest) {
       typeof body.fullName === "string" ? body.fullName.trim() : "";
     const email = typeof body.email === "string" ? body.email.trim() : "";
     const password = typeof body.password === "string" ? body.password : "";
+    const characterVariant = parseCharacterVariant(body.characterVariant);
 
     if (fullName.length < 2) {
       return NextResponse.json(
@@ -43,6 +48,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!characterVariant) {
+      return NextResponse.json(
+        { error: "Please choose either the Male or Female character." },
+        { status: 400 }
+      );
+    }
+
     const supabase = await createClient();
     const { origin } = new URL(request.url);
 
@@ -53,6 +65,7 @@ export async function POST(request: NextRequest) {
       options: {
         data: {
           full_name: fullName,
+          character_variant: characterVariant,
         },
         emailRedirectTo: `${origin}/auth/callback?next=/explore`,
       },
@@ -69,8 +82,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // If email verification is disabled and a session is immediately active, issue the app JWT cookie.
+    // If email verification is disabled and a session is immediately active, persist
+    // character_variant to public.profiles (if migrated) and issue the app JWT cookie.
     if (data.session) {
+      await supabase
+        .from("profiles")
+        .update({ character_variant: characterVariant })
+        .eq("id", data.user.id)
+        .then(
+          () => null,
+          () => null
+        );
+
       const { profile } = await resolveUserProfile(supabase, data.user);
       if (profile) {
         const response = NextResponse.json(
@@ -81,22 +104,34 @@ export async function POST(request: NextRequest) {
           { status: 201 }
         );
         await attachJwtCookieForUser(response, profile, true);
+        response.cookies.set(CHARACTER_COOKIE_NAME, characterVariant, {
+          path: "/",
+          maxAge: 60 * 60 * 24 * 365,
+          sameSite: "lax",
+        });
         return response;
       }
     }
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         user: {
           id: data.user.id,
           email: data.user.email || email,
           full_name: fullName,
           roles: ["participant"],
+          character_variant: characterVariant,
         },
         requiresEmailVerification: true,
       },
       { status: 201 }
     );
+    response.cookies.set(CHARACTER_COOKIE_NAME, characterVariant, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "lax",
+    });
+    return response;
   } catch (err) {
     const message =
       err instanceof Error

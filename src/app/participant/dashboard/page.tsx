@@ -8,20 +8,24 @@ import {
   getEventRegistrationCounts,
   getMyRegistrations,
 } from "@/lib/registrations";
+import { getAllPublishedEvents } from "@/lib/events";
 import { getMyEventAnnouncements } from "@/lib/announcements";
 import { getMyAttendance } from "@/lib/attendance";
+import { getMyTrackedEvents } from "@/lib/tracker";
 import { getEventTimingState } from "@/lib/events/timing";
 import { getServerCharacterVariant } from "@/lib/characters.server";
+import type { EventWithOrganizer } from "@/types/event";
 import type { EventAnnouncement } from "@/types/announcement";
 import type {
   EventRegistrationCounts,
   EventRegistrationWithEvent,
 } from "@/types/registration";
+import type { TrackedEventItem } from "@/types/tracker";
 
 export const metadata: Metadata = {
   title: "Participant Dashboard | Community Skills Hub",
   description:
-    "View your active registrations, upcoming events, waitlist status, attendance summary, and organizer announcements.",
+    "View your active registrations, upcoming events, waitlist status, attendance summary, tracked events AI, and organizer announcements.",
 };
 
 export const dynamic = "force-dynamic";
@@ -30,6 +34,8 @@ interface DashboardDataResult {
   registrations: EventRegistrationWithEvent[];
   announcementsByEvent: Record<string, EventAnnouncement[]>;
   countsByEvent: Record<string, EventRegistrationCounts>;
+  trackedEvents: TrackedEventItem[];
+  recommendedEvents: EventWithOrganizer[];
   attendedCount: number | null;
   fetchError: string | null;
   nowMs: number;
@@ -46,15 +52,19 @@ async function loadParticipantDashboardData(): Promise<DashboardDataResult> {
   let registrations: EventRegistrationWithEvent[] = [];
   let announcementsByEvent: Record<string, EventAnnouncement[]> = {};
   let countsByEvent: Record<string, EventRegistrationCounts> = {};
+  let trackedEvents: TrackedEventItem[] = [];
+  let recommendedEvents: EventWithOrganizer[] = [];
   let attendedCount: number | null = 0;
   let fetchError: string | null = null;
 
   try {
-    // Fetch participant's registrations and attendance records in parallel
-    const [regResult, attendanceResult] = await Promise.all([
-      getMyRegistrations({ limit: 100 }),
-      getMyAttendance(),
-    ]);
+    const [regResult, attendanceResult, trackedResult, publishedResult] =
+      await Promise.all([
+        getMyRegistrations({ limit: 100 }),
+        getMyAttendance(),
+        getMyTrackedEvents(),
+        getAllPublishedEvents(),
+      ]);
 
     if (regResult.error) {
       fetchError = regResult.error.message;
@@ -72,7 +82,34 @@ async function loadParticipantDashboardData(): Promise<DashboardDataResult> {
       ).length;
     }
 
-    // Fetch announcements (confirmed registrations only) & seat counts
+    if (!trackedResult.error && trackedResult.data) {
+      trackedEvents = trackedResult.data;
+    }
+
+    const published = (publishedResult.data || []).filter(
+      (ev) => ev.status === "published"
+    );
+    const activeOrWaitlistedIds = new Set(
+      registrations
+        .filter((r) => r.status === "registered" || r.status === "waitlisted")
+        .map((r) => r.event_id)
+    );
+    const upcomingPublished = published
+      .filter(
+        (ev) =>
+          getEventTimingState(ev.start_at, ev.end_at, nowMs) !== "past"
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.start_at).getTime() - new Date(b.start_at).getTime()
+      );
+    const unjoinedUpcoming = upcomingPublished.filter(
+      (ev) => !activeOrWaitlistedIds.has(ev.id)
+    );
+    recommendedEvents = (
+      unjoinedUpcoming.length > 0 ? unjoinedUpcoming : upcomingPublished
+    ).slice(0, 4);
+
     const registeredIds = Array.from(
       new Set(
         registrations
@@ -81,11 +118,12 @@ async function loadParticipantDashboardData(): Promise<DashboardDataResult> {
       )
     );
     const visibleEventIds = Array.from(
-      new Set(
-        registrations
+      new Set([
+        ...registrations
           .filter((r) => r.event !== null)
-          .map((r) => r.event_id)
-      )
+          .map((r) => r.event_id),
+        ...recommendedEvents.map((e) => e.id),
+      ])
     );
 
     const [announcementsResult, countsResult] = await Promise.all([
@@ -132,6 +170,8 @@ async function loadParticipantDashboardData(): Promise<DashboardDataResult> {
     registrations,
     announcementsByEvent,
     countsByEvent,
+    trackedEvents,
+    recommendedEvents,
     attendedCount,
     fetchError,
     nowMs,
@@ -147,7 +187,6 @@ async function loadParticipantDashboardData(): Promise<DashboardDataResult> {
 export default async function ParticipantDashboardPage() {
   const supabase = await createClient();
 
-  // 1. Verify authenticated user identity server-side
   const {
     data: { user },
     error: authError,
@@ -157,12 +196,29 @@ export default async function ParticipantDashboardPage() {
     redirect("/participant");
   }
 
-  // 2. Load authoritative profile from public.profiles
-  const { data: profile } = await supabase
+  const { data: primaryProfile, error: primaryProfileError } = await supabase
     .from("profiles")
-    .select("full_name, roles")
+    .select("full_name, roles, character_variant")
     .eq("id", user.id)
     .maybeSingle();
+
+  const profile =
+    primaryProfileError &&
+    (primaryProfileError.code === "42703" ||
+      primaryProfileError.code === "PGRST204")
+      ? (
+          await supabase
+            .from("profiles")
+            .select("full_name, roles")
+            .eq("id", user.id)
+            .maybeSingle()
+        ).data
+      : primaryProfile;
+
+  const profileCharacter =
+    profile && "character_variant" in profile
+      ? profile.character_variant
+      : null;
 
   const roles: string[] =
     Array.isArray(profile?.roles) && profile.roles.length > 0
@@ -180,13 +236,14 @@ export default async function ParticipantDashboardPage() {
     "Participant";
   const userEmail = user.email ?? null;
   const initialCharacterVariant = await getServerCharacterVariant(
-    user.user_metadata?.character_variant
+    profileCharacter ?? user.user_metadata?.character_variant,
+    true
   );
 
   const dashboardData = await loadParticipantDashboardData();
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8FE]">
+    <div className="min-h-screen flex flex-col bg-[#FFF1DF] text-[#101B3C]">
       <Navbar
         initialCharacterVariant={initialCharacterVariant}
         initialSession={{
@@ -204,11 +261,13 @@ export default async function ParticipantDashboardPage() {
         registrations={dashboardData.registrations}
         announcementsByEvent={dashboardData.announcementsByEvent}
         countsByEvent={dashboardData.countsByEvent}
+        trackedEvents={dashboardData.trackedEvents}
+        recommendedEvents={dashboardData.recommendedEvents}
         stats={dashboardData.stats}
         nowMs={dashboardData.nowMs}
         fetchError={dashboardData.fetchError}
       />
-      <Footer />
+      <Footer reserveDockSpace />
     </div>
   );
 }

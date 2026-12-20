@@ -3,6 +3,10 @@ import type { NextResponse } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import type { createClient } from "@/lib/supabase/server";
 import {
+  parseCharacterVariant,
+  type CharacterVariant,
+} from "@/lib/characters";
+import {
   AUTH_COOKIE_NAME,
   REMEMBER_ME_MAX_AGE_SECONDS,
   SESSION_MAX_AGE_SECONDS,
@@ -19,6 +23,7 @@ export interface AuthenticatedProfileSummary {
   email: string;
   full_name: string;
   roles: string[];
+  character_variant: CharacterVariant | null;
 }
 
 /**
@@ -42,14 +47,40 @@ export async function resolveUserProfile(
   supabase: ServerSupabaseClient,
   user: User
 ): Promise<{ profile: AuthenticatedProfileSummary | null; error: string | null }> {
-  const { data: profile, error: profileError } = await supabase
+  let profileRow: {
+    full_name?: string | null;
+    roles?: string[] | null;
+    character_variant?: string | null;
+  } | null = null;
+
+  const { data: primaryData, error: primaryError } = await supabase
     .from("profiles")
-    .select("full_name, roles")
+    .select("full_name, roles, character_variant")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (profileError) {
-    return { profile: null, error: profileError.message };
+  if (primaryError) {
+    // Graceful fallback if character_variant migration is not yet applied remotely
+    if (
+      primaryError.code === "42703" ||
+      primaryError.code === "PGRST204" ||
+      (primaryError.message || "").includes("character_variant")
+    ) {
+      const { data: fallbackData, error: fallbackError } = await supabase
+        .from("profiles")
+        .select("full_name, roles")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (fallbackError) {
+        return { profile: null, error: fallbackError.message };
+      }
+      profileRow = fallbackData;
+    } else {
+      return { profile: null, error: primaryError.message };
+    }
+  } else {
+    profileRow = primaryData;
   }
 
   const email = user.email || "";
@@ -58,14 +89,18 @@ export async function resolveUserProfile(
       ? user.user_metadata.full_name.trim()
       : "";
   const fullName =
-    profile?.full_name?.trim() ||
+    profileRow?.full_name?.trim() ||
     metaName ||
     (email ? email.split("@")[0] : "Participant");
 
   const roles =
-    Array.isArray(profile?.roles) && profile.roles.length > 0
-      ? profile.roles
+    Array.isArray(profileRow?.roles) && profileRow.roles.length > 0
+      ? profileRow.roles
       : ["participant"];
+
+  const characterVariant =
+    parseCharacterVariant(profileRow?.character_variant) ??
+    parseCharacterVariant(user.user_metadata?.character_variant);
 
   return {
     profile: {
@@ -73,6 +108,7 @@ export async function resolveUserProfile(
       email,
       full_name: fullName,
       roles,
+      character_variant: characterVariant,
     },
     error: null,
   };
